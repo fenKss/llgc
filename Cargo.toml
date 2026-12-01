@@ -1,0 +1,27 @@
+[package]
+name = "llgc"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Linux-клиент чатов к OpenAI-совместимым API"
+
+[dependencies]
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+iced = { version = "0.14", default-features = false, features = [
+    "tiny-skia",
+    "crisp",
+    "linux-theme-detection",
+    "x11",
+    "wayland",
+    "tokio",
+    "markdown",
+    "highlighter",
+    "sipper",
+] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sipper = "0.1"
+tokio = { version = "1", features = ["macros", "rt", "time"] }

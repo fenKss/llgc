@@ -1,0 +1,26 @@
+services:
+  llgc:
+    build: .
+    network_mode: host
+    working_dir: /app
+    environment:
+      CARGO_HOME: /cargo
+      CARGO_TARGET_DIR: /app/target
+      HOME: /app
+      XDG_DATA_HOME: /app/.local/share
+      XDG_CACHE_HOME: /app/.cache
+      DISPLAY: ${DISPLAY:-}
+      WAYLAND_DISPLAY: ${WAYLAND_DISPLAY:-}
+      XDG_RUNTIME_DIR: ${XDG_RUNTIME_DIR:-}
+      XDG_SESSION_TYPE: ${XDG_SESSION_TYPE:-}
+      DBUS_SESSION_BUS_ADDRESS: ${DBUS_SESSION_BUS_ADDRESS:-}
+    volumes:
+      - .:/app
+      - ./target:/app/target
+      - cargo-home:/cargo
+      - ${XDG_RUNTIME_DIR:-/tmp/llgc-runtime}:${XDG_RUNTIME_DIR:-/tmp/llgc-runtime}
+      - /tmp/.X11-unix:/tmp/.X11-unix
+      - ${HOME:-/tmp}:${HOME:-/tmp}:ro
+
+volumes:
+  cargo-home:
