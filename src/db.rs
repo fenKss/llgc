@@ -43,6 +43,7 @@ pub struct StoredMessage {
     pub role: String,
     pub content: String,
     pub reasoning: String,
+    pub model: String,
 }
 
 #[derive(Debug, Clone)]
@@ -169,7 +170,8 @@ impl Db {
                 ",
             )
             .map_err(|error| error.to_string())?;
-        self.ensure_column("chats", "history_limit", "INTEGER NOT NULL DEFAULT 40")
+        self.ensure_column("chats", "history_limit", "INTEGER NOT NULL DEFAULT 40")?;
+        self.ensure_column("messages", "model", "TEXT NOT NULL DEFAULT ''")
     }
 
     fn ensure_column(&self, table: &str, column: &str, definition: &str) -> Result<(), String> {
@@ -321,7 +323,7 @@ impl Db {
         let mut statement = self
             .conn
             .prepare(
-                "SELECT id, role, content, reasoning FROM messages
+                "SELECT id, role, content, reasoning, model FROM messages
                  WHERE chat_id = ?1 ORDER BY position, id",
             )
             .map_err(|error| error.to_string())?;
@@ -332,6 +334,7 @@ impl Db {
                     role: row.get(1)?,
                     content: row.get(2)?,
                     reasoning: row.get(3)?,
+                    model: row.get(4)?,
                 })
             })
             .map_err(|error| error.to_string())?;
@@ -448,13 +451,14 @@ impl Db {
         let chat_id = tx.last_insert_rowid();
         for (position, message) in messages.iter().enumerate() {
             tx.execute(
-                "INSERT INTO messages (chat_id, role, content, reasoning, position)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                "INSERT INTO messages (chat_id, role, content, reasoning, model, position)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                 params![
                     chat_id,
                     message.role,
                     message.content,
                     message.reasoning,
+                    message.model,
                     position as i64
                 ],
             )
@@ -481,8 +485,8 @@ impl Db {
             .map_err(|error| error.to_string())?;
         self.conn
             .execute(
-                "INSERT INTO messages (chat_id, role, content, reasoning, position)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                "INSERT INTO messages (chat_id, role, content, reasoning, model, position)
+                 VALUES (?1, ?2, ?3, ?4, '', ?5)",
                 params![chat_id, role, content, reasoning, position],
             )
             .map_err(|error| error.to_string())?;
@@ -562,11 +566,17 @@ impl Db {
         Ok(())
     }
 
-    pub fn update_message(&self, id: i64, content: &str, reasoning: &str) -> Result<(), String> {
+    pub fn update_message(
+        &self,
+        id: i64,
+        content: &str,
+        reasoning: &str,
+        model: &str,
+    ) -> Result<(), String> {
         self.conn
             .execute(
-                "UPDATE messages SET content = ?1, reasoning = ?2 WHERE id = ?3",
-                params![content, reasoning, id],
+                "UPDATE messages SET content = ?1, reasoning = ?2, model = ?3 WHERE id = ?4",
+                params![content, reasoning, model, id],
             )
             .map_err(|error| error.to_string())?;
         Ok(())
@@ -648,7 +658,7 @@ mod tests {
         let assistant_id = db
             .insert_message(chat_id, "assistant", "Здравствуйте", "думал")
             .unwrap();
-        db.update_message(assistant_id, "Здравствуйте!", "думал дольше")
+        db.update_message(assistant_id, "Здравствуйте!", "думал дольше", "demo-model")
             .unwrap();
         db.rename_chat(chat_id, "Привет").unwrap();
 
@@ -664,6 +674,7 @@ mod tests {
         assert_eq!(messages[0].id, user_id);
         assert_eq!(messages[1].content, "Здравствуйте!");
         assert_eq!(messages[1].reasoning, "думал дольше");
+        assert_eq!(messages[1].model, "demo-model");
 
         db.save_appearance(&Appearance {
             theme: "dark".into(),

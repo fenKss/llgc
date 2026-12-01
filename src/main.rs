@@ -2,6 +2,7 @@ mod app;
 mod db;
 mod import;
 mod openai;
+mod theme;
 mod think;
 mod ui;
 

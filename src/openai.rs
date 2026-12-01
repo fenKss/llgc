@@ -10,6 +10,8 @@ use crate::think::{Split, ThinkSplit};
 pub enum Piece {
     Content(String),
     Reasoning(String),
+    /// Имя модели из тела ответа API (`model`).
+    Model(String),
 }
 
 #[derive(Debug, Clone)]
@@ -420,12 +422,16 @@ pub fn decode_completion_json(text: &str) -> Result<Vec<Piece>, String> {
     if let Some(error) = value.get("error") {
         return Err(error_message(error));
     }
+    let mut pieces = Vec::new();
+    if let Some(model) = response_model(&value) {
+        pieces.push(Piece::Model(model));
+    }
     let Some(choice) = value.get("choices").and_then(|choices| choices.get(0)) else {
-        return Ok(Vec::new());
+        return Ok(pieces);
     };
     let mut think = ThinkSplit::new();
     let mut pending = String::new();
-    let mut pieces = decode_choice(choice, &mut think, &mut pending)?;
+    pieces.extend(decode_choice(choice, &mut think, &mut pending)?);
     pieces.extend(pieces_of(think.finish(&mut pending)));
     Ok(pieces)
 }
@@ -436,10 +442,23 @@ fn decode_event(payload: &str, think: &mut ThinkSplit, pending: &mut String) -> 
     if let Some(error) = value.get("error") {
         return Err(error_message(error));
     }
-    let Some(choice) = value.get("choices").and_then(|choices| choices.get(0)) else {
-        return Ok(Vec::new());
-    };
-    decode_choice(choice, think, pending)
+    let mut pieces = Vec::new();
+    if let Some(model) = response_model(&value) {
+        pieces.push(Piece::Model(model));
+    }
+    if let Some(choice) = value.get("choices").and_then(|choices| choices.get(0)) {
+        pieces.extend(decode_choice(choice, think, pending)?);
+    }
+    Ok(pieces)
+}
+
+fn response_model(value: &Value) -> Option<String> {
+    value
+        .get("model")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_string)
 }
 
 fn decode_choice(choice: &Value, think: &mut ThinkSplit, pending: &mut String) -> Result<Vec<Piece>, String> {
@@ -533,6 +552,7 @@ mod tests {
     #[test]
     fn decodes_single_json_and_prefers_reasoning_field() {
         let text = r#"{
+            "model": "nemorton-3-ultra",
             "choices": [{
                 "message": {
                     "content": "<think>скрыто</think>Ответ",
@@ -544,6 +564,7 @@ mod tests {
         assert_eq!(
             pieces,
             vec![
+                Piece::Model("nemorton-3-ultra".into()),
                 Piece::Reasoning("поле".into()),
                 Piece::Content("Ответ".into()),
             ]
@@ -577,14 +598,14 @@ mod tests {
             .iter()
             .filter_map(|piece| match piece {
                 Piece::Reasoning(text) => Some(text.as_str()),
-                Piece::Content(_) => None,
+                _ => None,
             })
             .collect();
         let content: String = pieces
             .iter()
             .filter_map(|piece| match piece {
                 Piece::Content(text) => Some(text.as_str()),
-                Piece::Reasoning(_) => None,
+                _ => None,
             })
             .collect();
         assert_eq!(reasoning, "мысль");

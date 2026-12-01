@@ -11,6 +11,7 @@ use crate::openai::{self, ApiMessage, CallResult, CompletionRequest, Piece};
 use crate::think;
 
 pub(crate) const CHAT_SCROLL: &str = "chat-scroll";
+pub(crate) const COMPOSER: &str = "composer";
 
 pub(crate) struct App {
     pub db: Option<Db>,
@@ -38,6 +39,7 @@ pub(crate) struct App {
     pub editing: Option<MessageEdit>,
     pub last_exchange: Option<openai::Exchange>,
     pub show_exchange: bool,
+    pub show_inspector: bool,
     pub stick_to_bottom: bool,
     pub sidebar_width: f32,
     pub settings_width: f32,
@@ -84,6 +86,7 @@ pub(crate) struct UiMessage {
     pub role: String,
     pub content: String,
     pub reasoning: String,
+    pub model: String,
     pub content_view: text_editor::Content,
     pub reasoning_view: text_editor::Content,
     pub markdown: iced::widget::markdown::Content,
@@ -148,6 +151,8 @@ pub(crate) enum Message {
     CancelEdit,
     DeleteMessage(i64),
     ToggleExchange,
+    ToggleInspector,
+    FillComposer(String),
     NewChat,
     OpenChat(i64),
     DeleteChat(i64),
@@ -239,7 +244,7 @@ impl App {
             paste: None,
             error: String::new(),
             notice: String::new(),
-            theme: Theme::Light,
+            theme: crate::theme::light(),
             theme_choice: "system".into(),
             system_mode: iced::theme::Mode::Light,
             font_name: String::new(),
@@ -249,6 +254,7 @@ impl App {
             editing: None,
             last_exchange: None,
             show_exchange: false,
+            show_inspector: true,
             stick_to_bottom: true,
             sidebar_width: 272.0,
             settings_width: 320.0,
@@ -299,8 +305,14 @@ impl App {
     pub fn update(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::ThemeMode(mode) => {
+                // Light и None дают одну палитру. Если пересоздавать Theme на каждом
+                // таком событии, окно начинает мигать (особенно при фокусе полей ввода).
+                let before = normalize_mode(self.system_mode);
+                let after = normalize_mode(mode);
                 self.system_mode = mode;
-                self.apply_theme();
+                if self.theme_choice == "system" && before != after {
+                    self.apply_theme();
+                }
                 Task::none()
             }
             Message::Composer(action) => {
@@ -422,6 +434,14 @@ impl App {
             Message::ToggleExchange => {
                 self.show_exchange = !self.show_exchange;
                 Task::none()
+            }
+            Message::ToggleInspector => {
+                self.show_inspector = !self.show_inspector;
+                Task::none()
+            }
+            Message::FillComposer(text) => {
+                self.composer = text_editor::Content::with_text(&text);
+                iced::widget::operation::focus(COMPOSER)
             }
             Message::Delta(generation, piece) => self.delta(generation, piece),
             Message::Done(generation, result) => self.done(generation, result),
@@ -758,6 +778,7 @@ impl App {
                 role: message.role,
                 content: message.content,
                 reasoning: message.reasoning,
+                model: String::new(),
             })
             .collect::<Vec<_>>();
         let Some(db) = &self.db else {
@@ -858,12 +879,14 @@ impl App {
                 role: "user".into(),
                 content: text,
                 reasoning: String::new(),
+                model: String::new(),
             }));
             chat.messages.push(ui_message(StoredMessage {
                 id: assistant_id,
                 role: "assistant".into(),
                 content: String::new(),
                 reasoning: String::new(),
+                model: String::new(),
             }));
         }
         self.composer = text_editor::Content::new();
@@ -910,6 +933,7 @@ impl App {
                 role: "assistant".into(),
                 content: String::new(),
                 reasoning: String::new(),
+                model: String::new(),
             }));
         }
         self.editing = None;
@@ -1054,6 +1078,12 @@ impl App {
                         }
                         changed = true;
                     }
+                    Piece::Model(name) => {
+                        if !name.is_empty() && message.model != name {
+                            message.model = name;
+                            changed = true;
+                        }
+                    }
                 }
             }
         }
@@ -1195,8 +1225,9 @@ impl App {
         };
         let content = message.content.clone();
         let reasoning = message.reasoning.clone();
+        let model = message.model.clone();
         if let Some(db) = &self.db {
-            if let Err(error) = db.update_message(id, &content, &reasoning) {
+            if let Err(error) = db.update_message(id, &content, &reasoning, &model) {
                 self.error = error;
             }
         }
@@ -1442,6 +1473,7 @@ fn ui_message(message: StoredMessage) -> UiMessage {
         role: message.role,
         content: message.content,
         reasoning: message.reasoning,
+        model: message.model,
         thinking_open,
         user_toggled: false,
     }
@@ -1543,8 +1575,8 @@ impl App {
 
     fn apply_theme(&mut self) {
         self.theme = match self.theme_choice.as_str() {
-            "light" => Theme::Light,
-            "dark" => Theme::Dark,
+            "light" => crate::theme::light(),
+            "dark" => crate::theme::dark(),
             _ => theme_from(self.system_mode),
         };
     }
@@ -1666,10 +1698,17 @@ pub fn font_from_name(name: &str) -> Font {
     }
 }
 
-fn theme_from(mode: iced::theme::Mode) -> Theme {
+fn normalize_mode(mode: iced::theme::Mode) -> iced::theme::Mode {
     match mode {
-        iced::theme::Mode::Dark => Theme::Dark,
-        iced::theme::Mode::Light | iced::theme::Mode::None => Theme::Light,
+        iced::theme::Mode::Dark => iced::theme::Mode::Dark,
+        iced::theme::Mode::Light | iced::theme::Mode::None => iced::theme::Mode::Light,
+    }
+}
+
+fn theme_from(mode: iced::theme::Mode) -> Theme {
+    match normalize_mode(mode) {
+        iced::theme::Mode::Dark => crate::theme::dark(),
+        _ => crate::theme::light(),
     }
 }
 

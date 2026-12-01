@@ -8,6 +8,7 @@ description = "Linux-клиент чатов к OpenAI-совместимым AP
 [dependencies]
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 iced = { version = "0.14", default-features = false, features = [
+    "wgpu",
     "tiny-skia",
     "crisp",
     "linux-theme-detection",

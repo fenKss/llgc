@@ -7,6 +7,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         fonts-noto-core \
         gosu \
         libfontconfig1 \
+        libvulkan-dev \
         libwayland-dev \
         libx11-dev \
         libxcb1-dev \
