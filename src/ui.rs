@@ -1,10 +1,10 @@
 use std::cell::Cell;
 
-use iced::alignment::Horizontal;
+use iced::alignment::{Alignment, Horizontal};
 use iced::keyboard::{self, key};
 use iced::widget::{
-    button, center, column, container, mouse_area, pick_list, row, rule, scrollable, slider, space,
-    text, text_editor, text_input, toggler, tooltip,
+    button, column, container, mouse_area, pick_list, row, rule, scrollable, slider, space, text,
+    text_editor, text_input, toggler, tooltip,
 };
 use iced::{
     Background, Border, Color, Element, Fill, Font, Length, Padding, Theme,
@@ -15,13 +15,29 @@ use crate::app::{
     CHAT_SCROLL, COMPOSER,
 };
 
-// Единая сетка отступов и радиусов: интерфейс выглядит собранным и предсказуемым.
+// --- Геометрия ---
 const RADIUS_SM: f32 = 8.0;
 const RADIUS_MD: f32 = 10.0;
 const RADIUS_LG: f32 = 14.0;
 const RADIUS_XL: f32 = 18.0;
-const THREAD_MAX_WIDTH: f32 = 920.0;
-const BUBBLE_MAX_WIDTH: f32 = 700.0;
+const SIDEBAR_WIDTH: f32 = 248.0;
+const THREAD_MAX_WIDTH: f32 = 760.0;
+const BUBBLE_MAX_WIDTH: f32 = 532.0; // ~70% от 760
+
+// --- Цвета из llgc-ui-mockup.html ---
+const BG: Color = Color::from_rgb8(0x17, 0x17, 0x1d);   // --bg
+const PANEL: Color = Color::from_rgb8(0x1d, 0x1d, 0x25); // --panel
+const CARD: Color = Color::from_rgb8(0x23, 0x23, 0x2d);  // --card
+const FIELD: Color = Color::from_rgb8(0x14, 0x14, 0x1a); // --field
+const LINE: Color = Color::from_rgb8(0x2f, 0x2f, 0x3b);  // --line
+const TEXT: Color = Color::from_rgb8(0xec, 0xec, 0xf3);  // --text
+const MUTED: Color = Color::from_rgb8(0xa4, 0xa4, 0xb8); // --muted
+const ACCENT: Color = Color::from_rgb8(0x7c, 0x6c, 0xf0); // --accent
+const ACCENT_2: Color = Color::from_rgb8(0x9a, 0x8d, 0xff); // --accent-2
+const USER_BG: Color = Color::from_rgb8(0x2c, 0x2a, 0x4a); // --user
+const USER_BORDER: Color = Color::from_rgb8(0x3d, 0x38, 0x73);
+const AI_BG: Color = Color::from_rgb8(0x23, 0x23, 0x2d);   // --ai
+const DANGER: Color = Color::from_rgb8(0xf0, 0x64, 0x6a);  // --danger
 
 thread_local! {
     static FACE: Cell<Font> = const { Cell::new(Font::DEFAULT) };
@@ -49,6 +65,10 @@ fn label<'a>(content: impl text::IntoFragment<'a>) -> text::Text<'a, Theme> {
     text(content).font(face())
 }
 
+fn muted(value: &str) -> text::Text<'_, Theme> {
+    label(value).size(12).color(MUTED)
+}
+
 pub fn view(app: &App) -> Element<'_, Message> {
     FACE.set(app.ui_font());
     if let Some(error) = &app.startup_error {
@@ -63,12 +83,13 @@ pub fn view(app: &App) -> Element<'_, Message> {
 }
 
 fn startup_error(error: &str) -> Element<'_, Message> {
-    center(
+    container(
         container(
             column![
                 label("Не удалось открыть хранилище")
                     .size(20)
-                    .font(semibold()),
+                    .font(semibold())
+                    .color(TEXT),
                 muted(error),
                 muted("Проверьте права на каталог данных и запустите приложение заново."),
             ]
@@ -79,6 +100,10 @@ fn startup_error(error: &str) -> Element<'_, Message> {
         .style(card),
     )
     .padding(24)
+    .center_x(Fill)
+    .center_y(Fill)
+    .width(Fill)
+    .height(Fill)
     .into()
 }
 
@@ -116,7 +141,7 @@ fn sidebar(app: &App) -> Element<'_, Message> {
     let brand = row![
         logo_tile("L", 36.0, 17.0),
         column![
-            label("llgc").size(17).font(semibold()),
+            label("llgc").size(15).font(semibold()).color(TEXT),
             muted("локальный чат"),
         ]
         .spacing(1),
@@ -126,8 +151,8 @@ fn sidebar(app: &App) -> Element<'_, Message> {
 
     let new_chat = button(
         row![
-            label("+").size(17).font(semibold()),
-            label("Новый чат").size(14).font(semibold()),
+            label("+").size(17).font(semibold()).color(TEXT),
+            label("Новый чат").size(14).font(semibold()).color(TEXT),
         ]
         .spacing(8)
         .align_y(iced::Center),
@@ -211,7 +236,7 @@ fn sidebar(app: &App) -> Element<'_, Message> {
                 .width(Fill),
         )
         .padding(Padding {
-            top: 16.0,
+            top: 14.0,
             right: 12.0,
             bottom: 12.0,
             left: 12.0,
@@ -224,7 +249,7 @@ fn sidebar(app: &App) -> Element<'_, Message> {
                     label("Чаты")
                         .size(11)
                         .font(semibold())
-                        .style(caption_style),
+                        .color(MUTED),
                     space::horizontal(),
                     count_badge(app.chats.len()),
                 ]
@@ -243,14 +268,14 @@ fn sidebar(app: &App) -> Element<'_, Message> {
         .width(Fill)
         .height(Fill),
     ])
-    .width(Length::Fixed(app.sidebar_width))
+    .width(Length::Fixed(SIDEBAR_WIDTH))
     .height(Fill)
     .style(panel)
     .into()
 }
 
 fn nav_button<'a>(title: &'a str, message: Message, active: bool) -> Element<'a, Message> {
-    button(label(title).size(13))
+    button(label(title).size(13).color(TEXT))
         .on_press(message)
         .width(Fill)
         .padding([9, 10])
@@ -280,7 +305,6 @@ fn conversation(app: &App) -> Element<'_, Message> {
                 streaming == Some(message.id),
                 draft,
                 retry_id == Some(message.id),
-                app.pulse,
                 &app.theme,
             ));
         }
@@ -365,6 +389,23 @@ fn conversation(app: &App) -> Element<'_, Message> {
     let text = app.composer.text();
     let editor_height = composer_height(&text);
     let can_send = streaming.is_none() && app.active.is_some() && !text.trim().is_empty();
+
+    let editor = text_editor(&app.composer)
+        .id(COMPOSER)
+        .font(face())
+        .placeholder("Напишите сообщение…")
+        .on_action(Message::Composer)
+        .key_binding(composer_binding)
+        .style(composer_editor_style)
+        .height(Length::Fixed(editor_height))
+        .padding(Padding {
+            top: 8.0,
+            right: 4.0,
+            bottom: 8.0,
+            left: 4.0,
+        })
+        .size(15);
+
     let action: Element<'_, Message> = if streaming.is_some() {
         button(label("Стоп").size(14))
             .on_press(Message::Stop)
@@ -392,42 +433,29 @@ fn conversation(app: &App) -> Element<'_, Message> {
     } else {
         label("Enter — отправить · Shift+Enter — перенос строки")
             .size(11)
-            .style(caption_style)
+            .color(MUTED)
             .into()
     };
 
-    let editor = text_editor(&app.composer)
-        .id(COMPOSER)
-        .font(face())
-        .placeholder("Напишите сообщение…")
-        .on_action(Message::Composer)
-        .key_binding(composer_binding)
-        .style(composer_editor_style)
-        .height(Length::Fixed(editor_height))
-        .padding(Padding {
-            top: 8.0,
-            right: 4.0,
-            bottom: 8.0,
-            left: 4.0,
-        })
-        .size(15);
+    let composer_row = row![editor, action]
+        .spacing(10)
+        .align_y(iced::Center)
+        .width(Fill);
+
+    let meta_row = row![hint, space::horizontal().width(Fill)]
+        .spacing(10)
+        .align_y(iced::Center)
+        .width(Fill);
 
     let composer = container(
-        column![
-            editor,
-            row![hint, space::horizontal(), action]
-                .spacing(10)
-                .align_y(iced::Center),
-        ]
-        .spacing(6),
+        column![composer_row, meta_row].spacing(6),
     )
     .padding(10)
     .width(Fill)
     .style(composer_card);
 
-    // Composer всегда последний и вне условных баннеров — иначе при
-    // появлении notice/error дерево виджетов сдвигается и focus text_editor
-    // начинает мигать/ломаться.
+    // Composer всегда последний — иначе при появлении notice/error дерево
+    // виджетов сдвигается и focus text_editor начинает мигать.
     let bottom_column = if bottom.is_empty() {
         column![composer].spacing(8).width(Fill)
     } else {
@@ -467,7 +495,7 @@ fn chat_header(app: &App) -> Element<'_, Message> {
     let Some(chat) = &app.active else {
         return container(
             column![
-                label("llgc").size(19).font(semibold()),
+                label("llgc").size(18).font(semibold()).color(TEXT),
                 muted("Выберите чат или создайте новый"),
             ]
             .spacing(3)
@@ -502,7 +530,7 @@ fn chat_header(app: &App) -> Element<'_, Message> {
     container(
         row![
             column![
-                label(&chat.title).size(19).font(semibold()),
+                label(&chat.title).size(18).font(semibold()).color(TEXT),
                 row![pill(provider), pill(model)].spacing(6),
             ]
             .spacing(6)
@@ -540,9 +568,9 @@ fn empty_thread(has_chat: bool) -> Element<'static, Message> {
         return container(
             column![
                 logo_tile("L", 52.0, 23.0),
-                label("Начните разговор").size(22).font(semibold()),
+                label("Начните разговор").size(22).font(semibold()).color(TEXT),
                 muted("Создайте чат и задайте первый вопрос — история сохранится."),
-                button(label("Новый чат").size(14).font(semibold()))
+                button(label("Новый чат").size(14).font(semibold()).color(TEXT))
                     .on_press(Message::NewChat)
                     .padding([10, 18])
                     .style(primary_button),
@@ -559,7 +587,7 @@ fn empty_thread(has_chat: bool) -> Element<'static, Message> {
     container(
         column![
             logo_tile("L", 46.0, 20.0),
-            label("Чем помочь?").size(22).font(semibold()),
+            label("Чем помочь?").size(22).font(semibold()).color(TEXT),
             muted("Начните с подсказки или напишите своё сообщение."),
             column![
                 row![
@@ -586,7 +614,7 @@ fn empty_thread(has_chat: bool) -> Element<'static, Message> {
 }
 
 fn suggestion<'a>(title: &'a str) -> Element<'a, Message> {
-    button(label(title).size(12))
+    button(label(title).size(12).color(TEXT))
         .on_press(Message::FillComposer(title.to_string()))
         .padding([8, 13])
         .style(chip_button)
@@ -597,7 +625,7 @@ fn paste_card(paste: &text_editor::Content) -> Element<'_, Message> {
     container(
         column![
             row![
-                label("Импорт из JSON").size(14).font(semibold()),
+                label("Импорт из JSON").size(14).font(semibold()).color(TEXT),
                 space::horizontal(),
                 button(label("Отмена").size(12))
                     .on_press(Message::CancelPaste)
@@ -614,7 +642,7 @@ fn paste_card(paste: &text_editor::Content) -> Element<'_, Message> {
                 .height(Length::Fixed(132.0))
                 .padding(10),
             row![
-                button(label("Создать чат").size(13).font(semibold()))
+                button(label("Создать чат").size(13).font(semibold()).color(TEXT))
                     .on_press(Message::ConfirmPaste)
                     .padding([8, 14])
                     .style(primary_button),
@@ -646,8 +674,6 @@ fn composer_binding(press: text_editor::KeyPress) -> Option<text_editor::Binding
 }
 
 fn composer_height(text: &str) -> f32 {
-    // Высота должна уверенно вмещать одну строку + padding, иначе text_editor
-    // при фокусе начинает скроллить к курсору и дёргать layout.
     let lines = text.lines().count().max(1);
     (64.0 + lines.saturating_sub(1).min(6) as f32 * 22.0).clamp(88.0, 208.0)
 }
@@ -657,7 +683,6 @@ fn message_view<'a>(
     streaming: bool,
     draft: Option<&'a text_editor::Content>,
     can_retry: bool,
-    pulse: u8,
     theme: &Theme,
 ) -> Element<'a, Message> {
     let is_user = message.role == "user";
@@ -668,19 +693,35 @@ fn message_view<'a>(
     } else {
         format!("Ассистент - {}", message.model.trim())
     };
-    let mut head: Vec<Element<'a, Message>> = vec![
-        role_dot(is_user).into(),
-        label(role).size(12).font(semibold()).style(caption_style).into(),
-    ];
-    head.push(space::horizontal().into());
-    if streaming {
-        head.push(activity(pulse));
-    } else if draft.is_none() {
-        head.push(message_actions(message.id, can_retry));
-    }
 
-    let mut parts: Vec<Element<'a, Message>> =
-        vec![row(head).spacing(8).align_y(iced::Center).width(Fill).into()];
+    // Аватар
+    let avatar_mark = if is_user { "Я" } else { "AI" };
+    let avatar = container(label(avatar_mark).size(12).font(bold()).color(TEXT))
+        .width(30.0)
+        .height(30.0)
+        .center_x(30.0)
+        .center_y(30.0)
+        .style(move |theme| avatar_style(is_user)(theme));
+
+    // Кнопки действий (копировать / перегенерировать / изменить)
+    let actions = message_actions(message.id, can_retry);
+
+    // Заголовок сообщения: кто + действия
+    let who = label(role).size(12).font(semibold()).color(MUTED);
+    let head = if is_user {
+        row![who, space::horizontal(), actions]
+            .spacing(8)
+            .align_y(iced::Center)
+            .width(Fill)
+    } else {
+        row![who, space::horizontal(), actions]
+            .spacing(8)
+            .align_y(iced::Center)
+            .width(Fill)
+    };
+
+    // Содержимое пузыря
+    let mut parts: Vec<Element<'a, Message>> = vec![head.into()];
 
     if !is_user && !message.reasoning.is_empty() {
         parts.push(thinking_card(message, streaming));
@@ -704,55 +745,88 @@ fn message_view<'a>(
                     .map(Message::OpenLink),
             );
         }
+        // Мигающий курсор при стриминге
+        if streaming && !is_user {
+            parts.push(
+                container(
+                    label("").size(15).color(ACCENT_2),
+                )
+                .width(7.0)
+                .height(16.0)
+                .style(move |_| blinking_cursor())
+                .into(),
+            );
+        }
     }
 
-    let card = container(column(parts).spacing(8).width(Fill))
+    let body = column(parts).spacing(4).width(Fill);
+
+    let bubble = container(body)
         .padding(if is_user { 12 } else { 14 })
         .width(Fill)
-        .max_width(if is_user {
-            BUBBLE_MAX_WIDTH
-        } else {
-            THREAD_MAX_WIDTH - 80.0
-        })
-        .style(if is_user { user_bubble } else { card });
+        .max_width(if is_user { BUBBLE_MAX_WIDTH } else { THREAD_MAX_WIDTH - 42.0 })
+        .style(move |theme| bubble_style(is_user)(theme));
 
-    if is_user {
-        container(card).width(Fill).align_x(Horizontal::Right).into()
+    let row_content = if is_user {
+        row![bubble, avatar]
+            .spacing(12)
+            .align_y(Alignment::Start)
+            .width(Fill)
     } else {
-        card.into()
+        row![avatar, bubble]
+            .spacing(12)
+            .align_y(Alignment::Start)
+            .width(Fill)
+    };
+
+    container(row_content)
+        .width(Fill)
+        .max_width(THREAD_MAX_WIDTH)
+        .into()
+}
+
+fn avatar_style(is_user: bool) -> impl Fn(&Theme) -> container::Style {
+    move |_theme: &Theme| {
+        let bg = if is_user { Color::from_rgb8(0x3a, 0x3a, 0x4a) } else { ACCENT };
+        container::Style {
+            background: Some(bg.into()),
+            border: Border {
+                radius: 999.0.into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
     }
 }
 
-fn role_dot(is_user: bool) -> Element<'static, Message> {
-    container(space::horizontal())
-        .width(8)
-        .height(8)
-        .style(move |theme: &Theme| {
-            let palette = theme.extended_palette();
-            container::Style {
-                background: Some(
-                    if is_user {
-                        palette.primary.weak.color
-                    } else {
-                        palette.primary.base.color
-                    }
-                    .into(),
-                ),
-                border: Border {
-                    radius: 999.0.into(),
-                    ..Default::default()
-                },
-                ..Default::default()
-            }
-        })
-        .into()
+fn bubble_style(is_user: bool) -> impl Fn(&Theme) -> container::Style {
+    move |_theme: &Theme| {
+        let bg = if is_user { USER_BG } else { AI_BG };
+        let border_color = if is_user { USER_BORDER } else { LINE };
+        container::Style {
+            background: Some(bg.into()),
+            border: Border {
+                radius: RADIUS_XL.into(),
+                width: 1.0,
+                color: border_color,
+            },
+            ..Default::default()
+        }
+    }
+}
+
+fn blinking_cursor() -> container::Style {
+    container::Style {
+        background: Some(ACCENT_2.into()),
+        ..Default::default()
+    }
 }
 
 fn message_actions(id: i64, can_retry: bool) -> Element<'static, Message> {
     let mut actions: Vec<Element<'static, Message>> = Vec::new();
     if can_retry {
         actions.push(
-            button(label("Повторить").size(11))
+            button(label("Перегенерировать").size(11))
                 .on_press(Message::RetryLast)
                 .padding([3, 7])
                 .style(ghost_button)
@@ -780,7 +854,7 @@ fn message_actions(id: i64, can_retry: bool) -> Element<'static, Message> {
             .style(ghost_button)
             .into(),
     );
-    row(actions).spacing(1).into()
+    row(actions).spacing(4).into()
 }
 
 fn selectable_message<'a>(
@@ -822,7 +896,6 @@ fn selectable_reasoning<'a>(
 
 fn markdown_settings(theme: &Theme) -> iced::widget::markdown::Settings {
     let mut settings = iced::widget::markdown::Settings::from(theme);
-    let palette = theme.extended_palette();
     settings.style.font = face();
     settings.style.inline_code_padding = Padding {
         top: 1.0,
@@ -830,10 +903,9 @@ fn markdown_settings(theme: &Theme) -> iced::widget::markdown::Settings {
         bottom: 1.0,
         left: 4.0,
     };
-    settings.style.inline_code_highlight.background =
-        palette.background.strong.color.into();
+    settings.style.inline_code_highlight.background = FIELD.into();
     settings.style.inline_code_highlight.border.radius = 6.0.into();
-    settings.style.inline_code_color = palette.background.base.text;
+    settings.style.inline_code_color = TEXT;
     settings
 }
 
@@ -859,7 +931,7 @@ fn draft_editor(draft: &text_editor::Content) -> Element<'_, Message> {
             .padding(10)
             .style(editor_style),
         row![
-            button(label("Сохранить").size(13).font(semibold()))
+            button(label("Сохранить").size(13).font(semibold()).color(TEXT))
                 .on_press(Message::SaveEdit)
                 .padding([7, 13])
                 .style(primary_button),
@@ -880,10 +952,9 @@ fn activity(pulse: u8) -> Element<'static, Message> {
         let on = index == step;
         label("●")
             .size(8)
-            .style(move |theme: &Theme| {
-                let color = theme.extended_palette().primary.strong.color;
+            .style(move |_theme: &Theme| {
                 text::Style {
-                    color: Some(color.scale_alpha(if on { 1.0 } else { 0.25 })),
+                    color: Some(if on { ACCENT_2 } else { MUTED }),
                 }
             })
             .into()
@@ -897,7 +968,7 @@ fn exchange_view(exchange: &crate::openai::Exchange) -> Element<'_, Message> {
     container(
         column![
             row![
-                label("Последний запрос").size(13).font(semibold()),
+                label("Последний запрос").size(13).font(semibold()).color(TEXT),
                 space::horizontal(),
                 pill("журнал"),
             ]
@@ -905,13 +976,13 @@ fn exchange_view(exchange: &crate::openai::Exchange) -> Element<'_, Message> {
             muted("То, что отправлено провайдеру, и сырой ответ."),
             scrollable(
                 column![
-                    label("Запрос").size(11).font(semibold()).style(caption_style),
+                    label("Запрос").size(11).font(semibold()).color(MUTED),
                     label(&exchange.request)
                         .font(Font::MONOSPACE)
                         .size(11)
                         .width(Fill),
                     space::vertical().height(10),
-                    label("Ответ").size(11).font(semibold()).style(caption_style),
+                    label("Ответ").size(11).font(semibold()).color(MUTED),
                     label(&exchange.response)
                         .font(Font::MONOSPACE)
                         .size(11)
@@ -934,7 +1005,6 @@ fn exchange_view(exchange: &crate::openai::Exchange) -> Element<'_, Message> {
 }
 
 fn thinking_card(message: &UiMessage, streaming: bool) -> Element<'_, Message> {
-    // Пока идёт только reasoning — блок раскрыт; после ответа по умолчанию свёрнут.
     let live = streaming && message.content.is_empty();
     let open = live || message.thinking_open;
     let title = if live {
@@ -944,7 +1014,7 @@ fn thinking_card(message: &UiMessage, streaming: bool) -> Element<'_, Message> {
     } else {
         "Размышление ▸"
     };
-    let header = button(label(title).size(12).font(semibold()))
+    let header = button(label(title).size(12).font(semibold()).color(TEXT))
         .on_press(Message::ToggleThinking(message.id))
         .padding([4, 6])
         .style(ghost_button);
@@ -962,7 +1032,6 @@ fn thinking_card(message: &UiMessage, streaming: bool) -> Element<'_, Message> {
 }
 
 fn thinking_body(message: &UiMessage) -> Element<'_, Message> {
-    // Ограничиваем высоту, чтобы длинный reasoning не раздувал окно.
     scrollable(selectable_reasoning(&message.reasoning_view, message.id))
         .direction(scroll_direction())
         .style(subtle_scroll)
@@ -975,7 +1044,7 @@ fn settings(app: &App) -> Element<'_, Message> {
         return container(
             column![
                 row![
-                    label("Параметры").size(14).font(semibold()),
+                    label("Параметры").size(14).font(semibold()).color(TEXT),
                     space::horizontal(),
                     button(label("×").size(15))
                         .on_press(Message::ToggleInspector)
@@ -986,7 +1055,7 @@ fn settings(app: &App) -> Element<'_, Message> {
                 rule::horizontal(1),
                 container(
                     column![
-                        label("Нет открытого чата").size(15),
+                        label("Нет открытого чата").size(15).color(TEXT),
                         muted("Создайте чат, чтобы настроить модель, параметры ответа и промпт."),
                     ]
                     .spacing(6),
@@ -1067,7 +1136,7 @@ fn settings(app: &App) -> Element<'_, Message> {
             label("Температура")
                 .size(11)
                 .font(semibold())
-                .style(caption_style),
+                .color(MUTED),
             space::horizontal(),
             pill(format!("{:.2}", chat.temperature)),
         ]
@@ -1084,7 +1153,7 @@ fn settings(app: &App) -> Element<'_, Message> {
             label("top_p")
                 .size(11)
                 .font(semibold())
-                .style(caption_style),
+                .color(MUTED),
             space::horizontal(),
             pill(format!("{:.2}", chat.top_p)),
         ]
@@ -1103,7 +1172,7 @@ fn settings(app: &App) -> Element<'_, Message> {
             temperature.into(),
             top_p.into(),
             field(
-                "max tokens",
+                "Макс. токенов",
                 text_input("Пусто — без лимита", &chat.max_tokens_text)
                     .font(face())
                     .on_input(Message::MaxTokens)
@@ -1120,7 +1189,7 @@ fn settings(app: &App) -> Element<'_, Message> {
                 .into(),
             field(
                 "Сообщений в запрос",
-                text_input("40", &chat.history_limit_text)
+                text_input("100", &chat.history_limit_text)
                     .font(face())
                     .on_input(Message::HistoryLimit)
                     .padding([8, 10])
@@ -1136,14 +1205,17 @@ fn settings(app: &App) -> Element<'_, Message> {
     let prompt_section = section(
         "Системный промпт",
         Some("Задаёт роль и правила ответа для модели."),
-        vec![text_editor(&chat.system_prompt)
-            .font(face())
-            .placeholder("Например: отвечай кратко и по делу.")
-            .on_action(Message::SystemPrompt)
-            .style(editor_style)
-            .height(Length::Fixed(144.0))
-            .padding(10)
-            .into()],
+        vec![
+            text_editor(&chat.system_prompt)
+                .font(face())
+                .placeholder("Например: отвечай кратко и по делу.")
+                .on_action(Message::SystemPrompt)
+                .style(editor_style)
+                .height(Length::Fixed(86.0))
+                .padding(10)
+                .into(),
+            button(label("Развернуть").size(12)).on_press(Message::ToggleInspector).into(),
+        ],
     );
 
     let preset_names = app
@@ -1192,7 +1264,7 @@ fn settings(app: &App) -> Element<'_, Message> {
     container(column![
         container(
             row![
-                label("Параметры").size(14).font(semibold()),
+                label("Параметры").size(14).font(semibold()).color(TEXT),
                 space::horizontal(),
                 button(label("×").size(15))
                     .on_press(Message::ToggleInspector)
@@ -1276,7 +1348,7 @@ fn appearance_screen(app: &App) -> Element<'_, Message> {
                         label("Размер")
                             .size(11)
                             .font(semibold())
-                            .style(caption_style),
+                            .color(MUTED),
                         space::horizontal(),
                         pill(format!("{} px", app.text_size as u8)),
                     ]
@@ -1293,7 +1365,8 @@ fn appearance_screen(app: &App) -> Element<'_, Message> {
             vec![
                 column![
                     label("Съешь ещё этих мягких французских булок, да выпей чаю.")
-                        .size(16),
+                        .size(16)
+                        .color(TEXT),
                     muted("Так будет выглядеть основной текст в сообщениях и полях."),
                 ]
                 .spacing(6)
@@ -1305,7 +1378,7 @@ fn appearance_screen(app: &App) -> Element<'_, Message> {
             None,
             vec![
                 row![
-                    label("llgc").size(15).font(semibold()),
+                    label("llgc").size(15).font(semibold()).color(TEXT),
                     space::horizontal(),
                     pill("0.1.0"),
                 ]
@@ -1355,7 +1428,7 @@ fn appearance_screen(app: &App) -> Element<'_, Message> {
 
 fn providers_screen(app: &App) -> Element<'_, Message> {
     let mut list: Vec<Element<'_, Message>> = vec![
-        button(label("+ Новый провайдер").size(13).font(semibold()))
+        button(label("+ Новый провайдер").size(13).font(semibold()).color(TEXT))
             .on_press(Message::NewProvider)
             .width(Fill)
             .padding([9, 12])
@@ -1380,7 +1453,7 @@ fn providers_screen(app: &App) -> Element<'_, Message> {
         list.push(
             button(
                 column![
-                    label(&provider.name).size(13).font(semibold()).width(Fill),
+                    label(&provider.name).size(13).font(semibold()).color(TEXT).width(Fill),
                     muted(&provider.base_url),
                 ]
                 .spacing(3)
@@ -1460,7 +1533,7 @@ fn provider_form<'a>(
 
     let mut content: Vec<Element<'a, Message>> = vec![
         column![
-            label(heading).size(21).font(semibold()),
+            label(heading).size(21).font(semibold()).color(TEXT),
             muted("Сервер должен поддерживать OpenAI-совместимый API и эндпоинт /models."),
         ]
         .spacing(5)
@@ -1515,7 +1588,7 @@ fn provider_form<'a>(
 
     content.push(
         row![
-            button(label("Сохранить").size(13).font(semibold()))
+            button(label("Сохранить").size(13).font(semibold()).color(TEXT))
                 .on_press(Message::SaveProvider)
                 .padding([9, 16])
                 .style(primary_button),
@@ -1548,7 +1621,7 @@ fn page_header<'a>(
     action: Option<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     let mut content: Vec<Element<'a, Message>> = vec![column![
-        label(title).size(22).font(semibold()),
+        label(title).size(22).font(semibold()).color(TEXT),
         muted(subtitle),
     ]
     .spacing(3)
@@ -1570,9 +1643,9 @@ fn page_header<'a>(
         bottom: 18.0,
         left: 24.0,
     })
-        .width(Fill)
-        .style(header)
-        .into()
+    .width(Fill)
+    .style(header)
+    .into()
 }
 
 fn section<'a>(
@@ -1583,6 +1656,7 @@ fn section<'a>(
     let mut items: Vec<Element<'a, Message>> = vec![label(title)
         .size(13)
         .font(semibold())
+        .color(TEXT)
         .into()];
     if let Some(hint) = hint {
         items.push(muted(hint).into());
@@ -1598,7 +1672,7 @@ fn section<'a>(
 
 fn field<'a>(name: &'a str, control: Element<'a, Message>) -> Element<'a, Message> {
     column![
-        label(name).size(11).font(semibold()).style(caption_style),
+        label(name).size(11).font(semibold()).color(MUTED),
         control,
     ]
     .spacing(5)
@@ -1622,21 +1696,14 @@ fn status_banner<'a>(value: &'a str, danger: bool) -> Element<'a, Message> {
             label(icon)
                 .size(13)
                 .font(bold())
-                .style(move |theme: &Theme| {
-                    let palette = theme.extended_palette();
+                .style(move |_theme: &Theme| {
                     text::Style {
-                        color: Some(if danger {
-                            palette.danger.strong.color
-                        } else {
-                            palette.success.strong.color
-                        }),
+                        color: Some(if danger { DANGER } else { ACCENT }),
                     }
                 }),
             label(value)
                 .size(13)
-                .style(|theme: &Theme| text::Style {
-                    color: Some(theme.extended_palette().background.base.text),
-                })
+                .color(TEXT)
                 .width(Fill),
         ]
         .spacing(8)
@@ -1644,25 +1711,8 @@ fn status_banner<'a>(value: &'a str, danger: bool) -> Element<'a, Message> {
     )
     .padding([10, 12])
     .width(Fill)
-    .style(move |theme| banner_style(theme, danger))
+    .style(move |theme| banner_style(danger)(theme))
     .into()
-}
-
-fn muted(value: &str) -> text::Text<'_, Theme> {
-    label(value).size(12).style(caption_style)
-}
-
-fn caption_style(theme: &Theme) -> text::Style {
-    text::Style {
-        color: Some(
-            theme
-                .extended_palette()
-                .background
-                .base
-                .text
-                .scale_alpha(0.66),
-        ),
-    }
 }
 
 fn logo_tile<'a>(mark: &'a str, size: f32, font_size: f32) -> Element<'a, Message> {
@@ -1670,8 +1720,8 @@ fn logo_tile<'a>(mark: &'a str, size: f32, font_size: f32) -> Element<'a, Messag
         label(mark)
             .size(font_size)
             .font(bold())
-            .style(|theme: &Theme| text::Style {
-                color: Some(theme.extended_palette().primary.base.text),
+            .style(|_theme: &Theme| text::Style {
+                color: Some(TEXT),
             }),
     )
     .width(size)
@@ -1688,7 +1738,9 @@ fn pill(value: impl Into<String>) -> Element<'static, Message> {
         label(value)
             .size(11)
             .font(semibold())
-            .style(accent_text),
+            .style(|_theme: &Theme| text::Style {
+                color: Some(ACCENT_2),
+            }),
     )
     .padding([3, 8])
     .style(accent_badge)
@@ -1700,7 +1752,7 @@ fn count_badge(count: usize) -> Element<'static, Message> {
         label(count.to_string())
             .size(10)
             .font(semibold())
-            .style(caption_style),
+            .color(MUTED),
     )
     .padding([2, 7])
     .style(neutral_badge)
@@ -1720,258 +1772,120 @@ fn scroll_direction() -> scrollable::Direction {
 // Стили
 // ---------------------------------------------------------------------------
 
-fn primary_button(theme: &Theme, status: button::Status) -> button::Style {
-    let mut style = button::primary(theme, status);
-    style.border.radius = RADIUS_MD.into();
-    style
-}
-
-fn secondary_button(theme: &Theme, status: button::Status) -> button::Style {
-    let palette = theme.extended_palette();
-    let text = palette.background.base.text;
-    match status {
-        button::Status::Active => button::Style {
-            background: Some(Background::Color(palette.background.base.color)),
-            text_color: text,
-            border: Border {
-                radius: RADIUS_MD.into(),
-                width: 1.0,
-                color: palette.background.strong.color,
-            },
-            ..button::Style::default()
+fn primary_button(_theme: &Theme, _status: button::Status) -> button::Style {
+    button::Style {
+        background: Some(Background::Color(ACCENT)),
+        text_color: TEXT,
+        border: Border {
+            radius: RADIUS_MD.into(),
+            ..Default::default()
         },
-        button::Status::Hovered => button::Style {
-            background: Some(Background::Color(palette.background.weak.color)),
-            text_color: text,
-            border: Border {
-                radius: RADIUS_MD.into(),
-                width: 1.0,
-                color: palette.primary.base.color,
-            },
-            ..button::Style::default()
-        },
-        button::Status::Pressed => button::Style {
-            background: Some(Background::Color(palette.background.neutral.color)),
-            text_color: text,
-            border: Border {
-                radius: RADIUS_MD.into(),
-                width: 1.0,
-                color: palette.primary.base.color,
-            },
-            ..button::Style::default()
-        },
-        button::Status::Disabled => button::Style {
-            background: Some(Background::Color(
-                palette.background.base.color.scale_alpha(0.5),
-            )),
-            text_color: text.scale_alpha(0.45),
-            border: Border {
-                radius: RADIUS_MD.into(),
-                width: 1.0,
-                color: palette.background.strong.color.scale_alpha(0.5),
-            },
-            ..button::Style::default()
-        },
+        ..button::Style::default()
     }
 }
 
-fn ghost_button(theme: &Theme, status: button::Status) -> button::Style {
-    let palette = theme.extended_palette();
-    let text = palette.background.base.text;
-    match status {
-        button::Status::Active => button::Style {
-            background: None,
-            text_color: text,
-            border: Border {
-                radius: RADIUS_SM.into(),
-                ..Default::default()
-            },
-            ..button::Style::default()
+fn secondary_button(_theme: &Theme, _status: button::Status) -> button::Style {
+    button::Style {
+        background: Some(Background::Color(CARD)),
+        text_color: TEXT,
+        border: Border {
+            radius: RADIUS_MD.into(),
+            width: 1.0,
+            color: LINE,
         },
-        button::Status::Hovered => button::Style {
-            background: Some(Background::Color(palette.background.weak.color)),
-            text_color: text,
-            border: Border {
-                radius: RADIUS_SM.into(),
-                ..Default::default()
-            },
-            ..button::Style::default()
-        },
-        button::Status::Pressed => button::Style {
-            background: Some(Background::Color(palette.background.neutral.color)),
-            text_color: text,
-            border: Border {
-                radius: RADIUS_SM.into(),
-                ..Default::default()
-            },
-            ..button::Style::default()
-        },
-        button::Status::Disabled => button::Style {
-            background: None,
-            text_color: text.scale_alpha(0.4),
-            border: Border {
-                radius: RADIUS_SM.into(),
-                ..Default::default()
-            },
-            ..button::Style::default()
-        },
+        ..button::Style::default()
     }
 }
 
-fn danger_button(theme: &Theme, status: button::Status) -> button::Style {
-    let mut style = button::danger(theme, status);
-    style.border.radius = RADIUS_MD.into();
-    style
-}
-
-fn delete_button(theme: &Theme, status: button::Status) -> button::Style {
-    let palette = theme.extended_palette();
-    match status {
-        button::Status::Active => button::Style {
-            background: None,
-            text_color: palette.background.base.text.scale_alpha(0.5),
-            border: Border {
-                radius: RADIUS_SM.into(),
-                ..Default::default()
-            },
-            ..button::Style::default()
+fn ghost_button(_theme: &Theme, _status: button::Status) -> button::Style {
+    button::Style {
+        background: None,
+        text_color: TEXT,
+        border: Border {
+            radius: RADIUS_SM.into(),
+            ..Default::default()
         },
-        button::Status::Hovered => button::Style {
-            background: Some(Background::Color(palette.danger.weak.color)),
-            text_color: palette.background.base.text,
-            border: Border {
-                radius: RADIUS_SM.into(),
-                ..Default::default()
-            },
-            ..button::Style::default()
-        },
-        button::Status::Pressed => button::Style {
-            background: Some(Background::Color(palette.danger.weak.color)),
-            text_color: palette.background.base.text,
-            border: Border {
-                radius: RADIUS_SM.into(),
-                ..Default::default()
-            },
-            ..button::Style::default()
-        },
-        button::Status::Disabled => button::Style {
-            background: None,
-            text_color: palette.background.base.text.scale_alpha(0.25),
-            border: Border {
-                radius: RADIUS_SM.into(),
-                ..Default::default()
-            },
-            ..button::Style::default()
-        },
+        ..button::Style::default()
     }
 }
 
-fn chip_button(theme: &Theme, status: button::Status) -> button::Style {
-    let palette = theme.extended_palette();
-    let text = palette.background.base.text;
-    match status {
-        button::Status::Active => button::Style {
-            background: Some(Background::Color(palette.background.base.color)),
-            text_color: text,
-            border: Border {
-                radius: 999.0.into(),
-                width: 1.0,
-                color: palette.background.strong.color,
-            },
-            ..button::Style::default()
+fn danger_button(_theme: &Theme, _status: button::Status) -> button::Style {
+    button::Style {
+        background: Some(Background::Color(DANGER)),
+        text_color: TEXT,
+        border: Border {
+            radius: RADIUS_MD.into(),
+            ..Default::default()
         },
-        button::Status::Hovered => button::Style {
-            background: Some(Background::Color(palette.primary.weak.color)),
-            text_color: palette.primary.weak.text,
-            border: Border {
-                radius: 999.0.into(),
-                width: 1.0,
-                color: palette.primary.base.color,
-            },
-            ..button::Style::default()
-        },
-        button::Status::Pressed => button::Style {
-            background: Some(Background::Color(palette.primary.weak.color)),
-            text_color: palette.primary.weak.text,
-            border: Border {
-                radius: 999.0.into(),
-                width: 1.0,
-                color: palette.primary.strong.color,
-            },
-            ..button::Style::default()
-        },
-        button::Status::Disabled => button::Style {
-            background: Some(Background::Color(palette.background.base.color)),
-            text_color: text.scale_alpha(0.4),
-            border: Border {
-                radius: 999.0.into(),
-                width: 1.0,
-                color: palette.background.strong.color,
-            },
-            ..button::Style::default()
-        },
+        ..button::Style::default()
     }
 }
 
-fn nav_item(theme: &Theme, status: button::Status, active: bool) -> button::Style {
-    let palette = theme.extended_palette();
-    let (background, text) = if active {
-        (
-            Some(Background::Color(palette.primary.weak.color)),
-            palette.primary.weak.text,
-        )
-    } else {
-        (None, palette.background.base.text)
-    };
-
-    match status {
-        button::Status::Hovered if !active => button::Style {
-            background: Some(Background::Color(palette.background.neutral.color)),
-            text_color: text,
-            border: Border {
-                radius: RADIUS_MD.into(),
-                ..Default::default()
-            },
-            ..button::Style::default()
+fn delete_button(_theme: &Theme, _status: button::Status) -> button::Style {
+    button::Style {
+        background: None,
+        text_color: MUTED,
+        border: Border {
+            radius: RADIUS_SM.into(),
+            ..Default::default()
         },
-        button::Status::Pressed if !active => button::Style {
-            background: Some(Background::Color(palette.background.strong.color)),
-            text_color: text,
-            border: Border {
-                radius: RADIUS_MD.into(),
-                ..Default::default()
-            },
-            ..button::Style::default()
-        },
-        _ => button::Style {
-            background,
-            text_color: text,
-            border: Border {
-                radius: RADIUS_MD.into(),
-                ..Default::default()
-            },
-            ..button::Style::default()
-        },
+        ..button::Style::default()
     }
 }
 
-fn list_item(theme: &Theme, status: button::Status, active: bool) -> button::Style {
-    let palette = theme.extended_palette();
-    let base = if active {
+fn chip_button(_theme: &Theme, _status: button::Status) -> button::Style {
+    button::Style {
+        background: Some(Background::Color(CARD)),
+        text_color: TEXT,
+        border: Border {
+            radius: 999.0.into(),
+            width: 1.0,
+            color: LINE,
+        },
+        ..button::Style::default()
+    }
+}
+
+fn nav_item(_theme: &Theme, _status: button::Status, active: bool) -> button::Style {
+    if active {
         button::Style {
-            background: Some(Background::Color(palette.primary.weak.color)),
-            text_color: palette.background.base.text,
+            background: Some(Background::Color(ACCENT)),
+            text_color: TEXT,
+            border: Border {
+                radius: RADIUS_MD.into(),
+                ..Default::default()
+            },
+            ..button::Style::default()
+        }
+    } else {
+        button::Style {
+            background: None,
+            text_color: MUTED,
+            border: Border {
+                radius: RADIUS_MD.into(),
+                ..Default::default()
+            },
+            ..button::Style::default()
+        }
+    }
+}
+
+fn list_item(_theme: &Theme, _status: button::Status, active: bool) -> button::Style {
+    if active {
+        button::Style {
+            background: Some(Background::Color(ACCENT)),
+            text_color: TEXT,
             border: Border {
                 radius: RADIUS_MD.into(),
                 width: 1.0,
-                color: palette.primary.weak.color,
+                color: ACCENT,
             },
             ..button::Style::default()
         }
     } else {
         button::Style {
             background: Some(Background::Color(Color::TRANSPARENT)),
-            text_color: palette.background.base.text,
+            text_color: TEXT,
             border: Border {
                 radius: RADIUS_MD.into(),
                 width: 1.0,
@@ -1979,66 +1893,55 @@ fn list_item(theme: &Theme, status: button::Status, active: bool) -> button::Sty
             },
             ..button::Style::default()
         }
-    };
-
-    match status {
-        button::Status::Hovered => button::Style {
-            background: Some(Background::Color(palette.background.neutral.color)),
-            border: Border {
-                color: palette.background.strong.color,
-                ..base.border
-            },
-            ..base
-        },
-        button::Status::Pressed => button::Style {
-            background: Some(Background::Color(palette.background.strong.color)),
-            ..base
-        },
-        _ => base,
     }
 }
 
-fn segment_style(theme: &Theme, status: button::Status, active: bool) -> button::Style {
+fn segment_style(_theme: &Theme, _status: button::Status, active: bool) -> button::Style {
     if active {
-        let mut style = button::primary(theme, status);
-        style.border.radius = RADIUS_MD.into();
-        style
+        button::Style {
+            background: Some(Background::Color(ACCENT)),
+            text_color: TEXT,
+            border: Border {
+                radius: RADIUS_MD.into(),
+                ..Default::default()
+            },
+            ..button::Style::default()
+        }
     } else {
-        secondary_button(theme, status)
+        secondary_button(_theme, _status)
     }
 }
 
-fn tooltip_bubble(theme: &Theme) -> container::Style {
-    let palette = theme.extended_palette();
+fn tooltip_bubble(_theme: &Theme) -> container::Style {
     container::Style {
-        background: Some(palette.background.stronger.color.into()),
-        text_color: Some(palette.background.stronger.text),
+        background: Some(CARD.into()),
+        text_color: Some(TEXT),
         border: Border {
             radius: RADIUS_SM.into(),
             width: 1.0,
-            color: palette.background.strongest.color,
+            color: LINE,
         },
         ..Default::default()
     }
 }
 
-fn panel(theme: &Theme) -> container::Style {
+fn panel(_theme: &Theme) -> container::Style {
     container::Style {
-        background: Some(theme.extended_palette().background.weak.color.into()),
+        background: Some(PANEL.into()),
         ..Default::default()
     }
 }
 
-fn header(theme: &Theme) -> container::Style {
+fn header(_theme: &Theme) -> container::Style {
     container::Style {
-        background: Some(theme.extended_palette().background.base.color.into()),
+        background: Some(BG.into()),
         ..Default::default()
     }
 }
 
-fn divider_line(theme: &Theme) -> container::Style {
+fn divider_line(_theme: &Theme) -> container::Style {
     container::Style {
-        background: Some(theme.extended_palette().background.strong.color.into()),
+        background: Some(LINE.into()),
         ..Default::default()
     }
 }
@@ -2050,10 +1953,9 @@ fn resize_rail(_theme: &Theme) -> container::Style {
     }
 }
 
-fn logo(theme: &Theme) -> container::Style {
-    let palette = theme.extended_palette();
+fn logo(_theme: &Theme) -> container::Style {
     container::Style {
-        background: Some(palette.primary.base.color.into()),
+        background: Some(ACCENT.into()),
         border: Border {
             radius: RADIUS_LG.into(),
             ..Default::default()
@@ -2062,128 +1964,82 @@ fn logo(theme: &Theme) -> container::Style {
     }
 }
 
-fn card(theme: &Theme) -> container::Style {
-    let palette = theme.extended_palette();
-    let background = if palette.is_dark {
-        palette.background.strong.color
-    } else {
-        palette.background.base.color
-    };
+fn card(_theme: &Theme) -> container::Style {
     container::Style {
-        background: Some(background.into()),
+        background: Some(CARD.into()),
         border: Border {
             radius: RADIUS_LG.into(),
             width: 1.0,
-            color: palette.background.strong.color,
+            color: LINE,
         },
         ..Default::default()
     }
 }
 
-fn user_bubble(theme: &Theme) -> container::Style {
-    let palette = theme.extended_palette();
+fn thinking(_theme: &Theme) -> container::Style {
     container::Style {
-        background: Some(palette.primary.weak.color.into()),
-        text_color: Some(palette.primary.weak.text),
-        border: Border {
-            radius: RADIUS_XL.into(),
-            width: 1.0,
-            color: palette.primary.base.color.scale_alpha(0.18),
-        },
-        ..Default::default()
-    }
-}
-
-fn thinking(theme: &Theme) -> container::Style {
-    let palette = theme.extended_palette();
-    container::Style {
-        background: Some(palette.background.weak.color.into()),
-        text_color: Some(palette.background.weak.text),
+        background: Some(FIELD.into()),
+        text_color: Some(TEXT),
         border: Border {
             radius: RADIUS_MD.into(),
             width: 1.0,
-            color: palette.primary.weak.color,
+            color: LINE,
         },
         ..Default::default()
     }
 }
 
-fn composer_card(theme: &Theme) -> container::Style {
-    let palette = theme.extended_palette();
-    let background = if palette.is_dark {
-        palette.background.strong.color
-    } else {
-        palette.background.base.color
-    };
-    // Без shadow: на tiny-skia/Wayland мигание курсора рядом с тенью
-    // даёт повреждённые damage-регионы и «ломает» окно.
+fn composer_card(_theme: &Theme) -> container::Style {
     container::Style {
-        background: Some(background.into()),
+        background: Some(CARD.into()),
         border: Border {
             radius: RADIUS_XL.into(),
             width: 1.0,
-            color: if palette.is_dark {
-                palette.background.stronger.color
-            } else {
-                palette.background.strong.color
+            color: LINE,
+        },
+        ..Default::default()
+    }
+}
+
+fn accent_badge(_theme: &Theme) -> container::Style {
+    container::Style {
+        background: Some(Color::from_rgb8(0x2a, 0x27, 0x50).into()),
+        border: Border {
+            radius: 999.0.into(),
+            width: 1.0,
+            color: LINE,
+        },
+        ..Default::default()
+    }
+}
+
+fn neutral_badge(_theme: &Theme) -> container::Style {
+    container::Style {
+        background: Some(Color::from_rgb8(0x3a, 0x3a, 0x4a).into()),
+        border: Border {
+            radius: 999.0.into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
+fn banner_style(danger: bool) -> impl Fn(&Theme) -> container::Style {
+    move |_theme: &Theme| {
+        let accent = if danger { DANGER } else { ACCENT };
+        let background = blend(BG, accent, 0.16);
+        container::Style {
+            background: Some(background.into()),
+            border: Border {
+                radius: RADIUS_MD.into(),
+                width: 1.0,
+                color: accent,
             },
-        },
-        ..Default::default()
-    }
-}
-
-fn accent_badge(theme: &Theme) -> container::Style {
-    let palette = theme.extended_palette();
-    container::Style {
-        background: Some(palette.primary.weak.color.into()),
-        border: Border {
-            radius: 999.0.into(),
-            width: 1.0,
-            color: palette.primary.base.color.scale_alpha(0.22),
-        },
-        ..Default::default()
-    }
-}
-
-fn neutral_badge(theme: &Theme) -> container::Style {
-    let palette = theme.extended_palette();
-    container::Style {
-        background: Some(palette.background.neutral.color.into()),
-        border: Border {
-            radius: 999.0.into(),
             ..Default::default()
-        },
-        ..Default::default()
+        }
     }
 }
 
-fn accent_text(theme: &Theme) -> text::Style {
-    text::Style {
-        color: Some(theme.extended_palette().primary.weak.text),
-    }
-}
-
-fn banner_style(theme: &Theme, danger: bool) -> container::Style {
-    let palette = theme.extended_palette();
-    let accent = if danger {
-        palette.danger.base.color
-    } else {
-        palette.success.base.color
-    };
-    let amount = if palette.is_dark { 0.16 } else { 0.10 };
-    let background = blend(palette.background.base.color, accent, amount);
-    container::Style {
-        background: Some(background.into()),
-        border: Border {
-            radius: RADIUS_MD.into(),
-            width: 1.0,
-            color: accent.scale_alpha(0.28),
-        },
-        ..Default::default()
-    }
-}
-
-/// Смешивает два цвета: `amount` — доля `to` в результате.
 fn blend(from: Color, to: Color, amount: f32) -> Color {
     let t = amount.clamp(0.0, 1.0);
     Color {
@@ -2194,77 +2050,83 @@ fn blend(from: Color, to: Color, amount: f32) -> Color {
     }
 }
 
-fn input_style(theme: &Theme, status: text_input::Status) -> text_input::Style {
-    let palette = theme.extended_palette();
-    let mut style = text_input::default(theme, status);
-    style.background = palette.background.base.color.into();
+fn dummy_theme() -> Theme {
+    Theme::custom(
+        "dummy",
+        iced::theme::Palette {
+            background: Color::BLACK,
+            text: Color::WHITE,
+            primary: Color::BLACK,
+            success: Color::BLACK,
+            warning: Color::BLACK,
+            danger: Color::BLACK,
+        },
+    )
+}
+
+fn input_style(_theme: &Theme, _status: text_input::Status) -> text_input::Style {
+    let mut style = text_input::default(&dummy_theme(), text_input::Status::Active);
+    style.background = FIELD.into();
     style.border.radius = RADIUS_MD.into();
-    style.border.color = match status {
-        text_input::Status::Hovered => palette.background.base.text.scale_alpha(0.35),
-        text_input::Status::Focused { .. } => palette.primary.base.color,
-        _ => palette.background.strong.color,
-    };
+    style.border.color = LINE;
     style
 }
 
-fn pick_list_style(theme: &Theme, status: pick_list::Status) -> pick_list::Style {
-    let palette = theme.extended_palette();
-    let mut style = pick_list::default(theme, status);
-    style.background = palette.background.base.color.into();
+fn pick_list_style(_theme: &Theme, _status: pick_list::Status) -> pick_list::Style {
+    let mut style = pick_list::default(&dummy_theme(), pick_list::Status::Active);
+    style.background = FIELD.into();
     style.border.radius = RADIUS_MD.into();
     style
 }
 
-fn editor_style(theme: &Theme, status: text_editor::Status) -> text_editor::Style {
-    let palette = theme.extended_palette();
-    let mut style = text_editor::default(theme, status);
-    style.background = palette.background.base.color.into();
+fn editor_style(_theme: &Theme, _status: text_editor::Status) -> text_editor::Style {
+    let mut style = text_editor::default(&dummy_theme(), text_editor::Status::Active);
+    style.background = FIELD.into();
     style.border.radius = RADIUS_MD.into();
     style
 }
 
-fn composer_editor_style(theme: &Theme, status: text_editor::Status) -> text_editor::Style {
-    let palette = theme.extended_palette();
-    let mut style = text_editor::default(theme, status);
+fn composer_editor_style(_theme: &Theme, _status: text_editor::Status) -> text_editor::Style {
+    let mut style = text_editor::default(&dummy_theme(), text_editor::Status::Active);
     style.background = Background::Color(Color::TRANSPARENT);
     style.border = Border::default();
-    style.placeholder = palette.background.base.text.scale_alpha(0.45);
-    style.value = palette.background.base.text;
-    style.selection = palette.primary.weak.color;
+    style.placeholder = MUTED;
+    style.value = TEXT;
+    style.selection = ACCENT;
     style
 }
 
-fn selectable_style(theme: &Theme, status: text_editor::Status) -> text_editor::Style {
-    let palette = theme.extended_palette();
-    let mut style = text_editor::default(theme, status);
+fn selectable_style(_theme: &Theme, _status: text_editor::Status) -> text_editor::Style {
+    let mut style = text_editor::default(&dummy_theme(), text_editor::Status::Active);
     style.background = Background::Color(Color::TRANSPARENT);
     style.border = Border {
         color: Color::TRANSPARENT,
         width: 0.0,
         radius: 0.0.into(),
     };
-    style.value = palette.background.base.text;
-    style.selection = palette.primary.strong.color;
+    style.value = TEXT;
+    style.selection = ACCENT;
     style
 }
 
-fn selectable_user_style(theme: &Theme, status: text_editor::Status) -> text_editor::Style {
-    let palette = theme.extended_palette();
-    let mut style = selectable_style(theme, status);
-    style.value = palette.primary.weak.text;
-    style.selection = palette.primary.base.color;
+fn selectable_user_style(_theme: &Theme, _status: text_editor::Status) -> text_editor::Style {
+    let mut style = selectable_style(_theme, _status);
+    style.value = TEXT;
+    style.selection = ACCENT;
     style
 }
 
-fn subtle_scroll(theme: &Theme, status: scrollable::Status) -> scrollable::Style {
-    let palette = theme.extended_palette();
-    let mut style = scrollable::default(theme, status);
+fn subtle_scroll(_theme: &Theme, _status: scrollable::Status) -> scrollable::Style {
+    let mut style = scrollable::default(
+        &dummy_theme(),
+        scrollable::Status::Active {
+            is_horizontal_scrollbar_disabled: false,
+            is_vertical_scrollbar_disabled: false,
+        },
+    );
     style.vertical_rail.background = None;
     style.vertical_rail.border = Border::default();
-    style.vertical_rail.scroller.background = palette
-        .background
-        .strongest
-        .color
+    style.vertical_rail.scroller.background = Color::from_rgb8(0x2f, 0x2f, 0x3b)
         .scale_alpha(0.55)
         .into();
     style.vertical_rail.scroller.border = Border {

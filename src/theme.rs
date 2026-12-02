@@ -1,8 +1,8 @@
 //! Палитры приложения.
 //!
-//! Встроенные темы iced выглядят контрастно, но довольно «сыро» для
-//! повседневного чата. Здесь заданы две спокойные нейтральные палитры с
-//! аккуратным акцентным цветом — светлая и тёмная.
+//! Тёмная тема выверена под цвета из llgc-ui-mockup.html:
+//! bg #17171d, panel #1d1d25, card #23232d, field #14141a,
+//! line #2f2f3b, text #ececf3, muted #a4a4b8, accent #7c6cf0.
 
 use iced::theme::Palette;
 use iced::{Color, Theme};
@@ -22,17 +22,17 @@ pub fn light() -> Theme {
     )
 }
 
-/// Тёмная палитра: глубокий нейтральный фон и мягкий лавандовый акцент.
+/// Тёмная палитра по макету llgc-ui-mockup.html.
 pub fn dark() -> Theme {
     Theme::custom(
         "llgc Dark",
         Palette {
-            background: Color::from_rgb8(0x17, 0x18, 0x1D),
-            text: Color::from_rgb8(0xEC, 0xED, 0xF2),
-            primary: Color::from_rgb8(0x7A, 0x6C, 0xFF),
+            background: Color::from_rgb8(0x17, 0x17, 0x1d),
+            text: Color::from_rgb8(0xec, 0xec, 0xf3),
+            primary: Color::from_rgb8(0x7c, 0x6c, 0xf0),
             success: Color::from_rgb8(0x34, 0xD3, 0x99),
             warning: Color::from_rgb8(0xFB, 0xBF, 0x24),
-            danger: Color::from_rgb8(0xF8, 0x71, 0x71),
+            danger: Color::from_rgb8(0xf0, 0x64, 0x6a),
         },
     )
 }
