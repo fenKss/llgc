@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" style="stop-color:#17171d"/>
+      <stop offset="100%" style="stop-color:#1d1d25"/>
+    </linearGradient>
+  </defs>
+  <rect width="1600" height="900" fill="url(#bgGrad)"/>
+
+  <!-- Left panel - providers list -->
+  <rect x="40" y="40" width="400" height="820" rx="18" fill="#1d1d25" stroke="#2f2f3b" stroke-width="1"/>
+
+  <rect x="40" y="40" width="400" height="72" rx="18 18 0 0" fill="#23232d"/>
+  <text x="72" y="82" font-family="system-ui" font-size="18" font-weight="600" fill="#ececf3">Провайдеры</text>
+  <text x="72" y="100" font-family="system-ui" font-size="12" fill="#a4a4b8">Подключения к OpenAI-совместимым API</text>
+
+  <rect x="330" y="56" width="90" height="32" rx="6" fill="transparent" stroke="#2f2f3b" stroke-width="1"/>
+  <text x="375" y="75" text-anchor="middle" font-family="system-ui" font-size="12" fill="#a4a4b8">← К чатам</text>
+
+  <line x1="40" y1="112" x2="440" y2="112" stroke="#2f2f3b" stroke-width="1"/>
+
+  <!-- New provider button -->
+  <rect x="56" y="132" width="368" height="44" rx="8" fill="#7c6cf0"/>
+  <text x="240" y="159" text-anchor="middle" font-family="system-ui" font-size="13" font-weight="600" fill="white">+ Новый провайдер</text>
+
+  <!-- Provider list -->
+  <rect x="56" y="196" width="368" height="68" rx="8" fill="#2f2f3b"/>
+  <text x="76" y="228" font-family="system-ui" font-size="13" font-weight="600" fill="#ececf3">Ollama (локальный)</text>
+  <text x="76" y="250" font-family="system-ui" font-size="12" fill="#a4a4b8">http://localhost:11434/v1</text>
+
+  <rect x="56" y="276" width="368" height="68" rx="8" fill="#23232d"/>
+  <text x="76" y="308" font-family="system-ui" font-size="13" font-weight="600" fill="#ececf3">LM Studio</text>
+  <text x="76" y="330" font-family="system-ui" font-size="12" fill="#a4a4b8">http://localhost:1234/v1</text>
+
+  <rect x="56" y="356" width="368" height="68" rx="8" fill="#23232d"/>
+  <text x="76" y="388" font-family="system-ui" font-size="13" font-weight="600" fill="#ececf3">OpenRouter</text>
+  <text x="76" y="410" font-family="system-ui" font-size="12" fill="#a4a4b8">https://openrouter.ai/api/v1</text>
+
+  <rect x="56" y="436" width="368" height="68" rx="8" fill="#23232d"/>
+  <text x="76" y="468" font-family="system-ui" font-size="13" font-weight="600" fill="#ececf3">Groq</text>
+  <text x="76" y="490" font-family="system-ui" font-size="12" fill="#a4a4b8">https://api.groq.com/openai/v1</text>
+
+  <rect x="56" y="516" width="368" height="68" rx="8" fill="#23232d"/>
+  <text x="76" y="548" font-family="system-ui" font-size="13" font-weight="600" fill="#ececf3">LocalAI</text>
+  <text x="76" y="570" font-family="system-ui" font-size="12" fill="#a4a4b8">http://localhost:8080/v1</text>
+
+  <text x="76" y="610" font-family="system-ui" font-size="12" fill="#a4a4b8">Добавьте адрес и токен — список моделей подтянется сам.</text>
+
+  <!-- Divider -->
+  <line x1="460" y1="40" x2="460" y2="860" stroke="#2f2f3b" stroke-width="1"/>
+
+  <!-- Right panel - provider form -->
+  <rect x="500" y="40" width="1060" height="820" rx="18" fill="#1d1d25" stroke="#2f2f3b" stroke-width="1"/>
+
+  <text x="532" y="82" font-family="system-ui" font-size="21" font-weight="600" fill="#ececf3">Редактирование провайдера</text>
+  <text x="532" y="100" font-family="system-ui" font-size="12" fill="#a4a4b8">Сервер должен поддерживать OpenAI-совместимый API и эндпоинт /models.</text>
+
+  <!-- Connection section -->
+  <text x="532" y="145" font-family="system-ui" font-size="14" font-weight="600" fill="#ececf3">Подключение</text>
+
+  <text x="532" y="178" font-family="system-ui" font-size="11" font-weight="600" fill="#a4a4b8">Имя</text>
+  <rect x="532" y="190" width="400" height="44" rx="8" fill="#14141a" stroke="#2f2f3b" stroke-width="1"/>
+  <text x="550" y="216" font-family="system-ui" font-size="13" fill="#ececf3">Ollama (локальный)</text>
+
+  <text x="532" y="250" font-family="system-ui" font-size="11" font-weight="600" fill="#a4a4b8">Базовый URL</text>
+  <rect x="532" y="262" width="400" height="44" rx="8" fill="#14141a" stroke="#2f2f3b" stroke-width="1"/>
+  <text x="550" y="288" font-family="system-ui" font-size="13" fill="#ececf3">http://localhost:11434/v1</text>
+
+  <text x="532" y="322" font-family="system-ui" font-size="11" font-weight="600" fill="#a4a4b8">API Key (опционально)</text>
+  <rect x="532" y="334" width="400" height="44" rx="8" fill="#14141a" stroke="#2f2f3b" stroke-width="1"/>
+  <text x="550" y="360" font-family="system-ui" font-size="13" fill="#6b6b7f">••••••••••••••••</text>
+
+  <!-- Buttons -->
+  <rect x="532" y="398" width="160" height="40" rx="8" fill="#7c6cf0"/>
+  <text x="612" y="22" text-anchor="middle" font-family="system-ui" font-size="12" font-weight="600" fill="white">Проверить</text>
+
+  <rect x="702" y="398" width="140" height="40" rx="8" fill="#2f2f3b"/>
+  <text x="772" y="22" text-anchor="middle" font-family="system-ui" font-size="12" fill="#ececf3">Сохранить</text>
+
+  <rect x="852" y="398" width="120" height="40" rx="8" fill="transparent" stroke="#f0646a" stroke-width="1"/>
+  <text x="912" y="22" text-anchor="middle" font-family="system-ui" font-size="12" fill="#f0646a">Удалить</text>
+
+  <!-- Models section -->
+  <text x="532" y="475" font-family="system-ui" font-size="14" font-weight="600" fill="#ececf3">Доступные модели</text>
+  <text x="532" y="492" font-family="system-ui" font-size="12" fill="#a4a4b8">Обновились после проверки подключения</text>
+
+  <rect x="532" y="510" width="480" height="280" rx="8" fill="#14141a" stroke="#2f2f3b" stroke-width="1"/>
+  <text x="552" y="540" font-family="system-ui" font-size="12" fill="#ececf3">llama3.1:8b</text>
+  <text x="552" y="565" font-family="system-ui" font-size="12" fill="#ececf3">llama3.1:70b</text>
+  <text x="552" y="590" font-family="system-ui" font-size="12" fill="#ececf3">mistral:7b</text>
+  <text x="552" y="615" font-family="system-ui" font-size="12" fill="#ececf3">codellama:13b</text>
+  <text x="552" y="640" font-family="system-ui" font-size="12" fill="#ececf3">phi3:mini</text>
+  <text x="552" y="665" font-family="system-ui" font-size="12" fill="#ececf3">gemma2:9b</text>
+  <text x="552" y="690" font-family="system-ui" font-size="12" fill="#ececf3">qwen2.5:7b</text>
+  <text x="552" y="715" font-family="system-ui" font-size="12" fill="#ececf3">nemotron3:ultra</text>
+
+  <!-- Status notice -->
+  <rect x="532" y="810" width="480" height="36" rx="8" fill="#144a2e" stroke="#2ea06f" stroke-width="1"/>
+  <text x="772" y="830" text-anchor="middle" font-family="system-ui" font-size="12" fill="#2ea06f">✓ Моделей: 8 — подключение работает</text>
+</svg>

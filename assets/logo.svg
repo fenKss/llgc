@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#7c6cf0"/>
+      <stop offset="100%" style="stop-color:#9a8dff"/>
+    </linearGradient>
+    <linearGradient id="accentGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" style="stop-color:#7c6cf0"/>
+      <stop offset="100%" style="stop-color:#9a8dff"/>
+    </linearGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="4" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <!-- Background rounded square -->
+  <rect x="6" y="6" width="108" height="108" rx="24" ry="24" fill="url(#bgGrad)" filter="url(#glow)"/>
+
+  <!-- Letter L -->
+  <text x="60" y="82" text-anchor="middle" dominant-baseline="middle"
+        font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
+        font-size="72" font-weight="800" fill="white" letter-spacing="-2">
+    L
+  </text>
+
+  <!-- Small chat bubble accent -->
+  <path d="M 78 32 Q 88 32 88 40 Q 88 48 78 48 Q 70 48 70 40 Q 70 32 78 32 Z M 70 48 L 64 56 L 70 48"
+        fill="white" opacity="0.3"/>
+
+  <!-- Dots for "chat" feel -->
+  <circle cx="50" cy="92" r="3" fill="white" opacity="0.5"/>
+  <circle cx="60" cy="92" r="3" fill="white" opacity="0.7"/>
+  <circle cx="70" cy="92" r="3" fill="white" opacity="0.5"/>
+</svg>

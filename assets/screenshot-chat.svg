@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" style="stop-color:#17171d"/>
+      <stop offset="100%" style="stop-color:#1d1d25"/>
+    </linearGradient>
+  </defs>
+  <rect width="1600" height="900" fill="url(#bgGrad)"/>
+
+  <!-- Sidebar -->
+  <rect x="0" y="0" width="280" height="900" fill="#1d1d25"/>
+  <rect x="279" y="0" width="1" height="900" fill="#2f2f3b"/>
+
+  <!-- Sidebar header -->
+  <circle cx="40" cy="40" r="20" fill="#7c6cf0"/>
+  <text x="40" y="48" text-anchor="middle" font-family="system-ui" font-size="24" font-weight="bold" fill="white">L</text>
+  <text x="80" y="40" font-family="system-ui" font-size="18" font-weight="600" fill="#ececf3">llgc</text>
+  <text x="80" y="58" font-family="system-ui" font-size="12" fill="#a4a4b8">локальный чат</text>
+
+  <!-- New chat button -->
+  <rect x="20" y="80" width="240" height="44" rx="8" fill="#7c6cf0"/>
+  <text x="140" y="107" text-anchor="middle" font-family="system-ui" font-size="14" font-weight="600" fill="white">+ Новый чат</text>
+
+  <!-- Chat list -->
+  <text x="40" y="165" font-family="system-ui" font-size="11" font-weight="600" fill="#a4a4b8">ЧАТЫ</text>
+  <text x="220" y="165" font-family="system-ui" font-size="11" font-weight="600" fill="#a4a4b8">3</text>
+
+  <!-- Chat items -->
+  <rect x="16" y="180" width="248" height="52" rx="8" fill="#23232d"/>
+  <text x="32" y="210" font-family="system-ui" font-size="13" fill="#ececf3">Обсуждение архитектуры llgc</text>
+  <text x="32" y="224" font-family="system-ui" font-size="11" fill="#a4a4b8">вчера, 14:32</text>
+
+  <rect x="16" y="242" width="248" height="52" rx="8" fill="#2f2f3b"/>
+  <text x="32" y="272" font-family="system-ui" font-size="13" fill="#ececf3">Помощь с кодом на Rust</text>
+  <text x="32" y="286" font-family="system-ui" font-size="11" fill="#a4a4b8">сегодня, 09:15</text>
+
+  <rect x="16" y="304" width="248" height="52" rx="8" fill="#23232d"/>
+  <text x="32" y="334" font-family="system-ui" font-size="13" fill="#ececf3">Перевод документации</text>
+  <text x="32" y="348" font-family="system-ui" font-size="11" fill="#a4a4b8">2 дня назад</text>
+
+  <!-- Nav buttons -->
+  <rect x="16" y="780" width="248" height="40" rx="8" fill="transparent" stroke="#2f2f3b" stroke-width="1"/>
+  <text x="140" y="803" text-anchor="middle" font-family="system-ui" font-size="13" fill="#ececf3">Провайдеры</text>
+
+  <rect x="16" y="830" width="248" height="40" rx="8" fill="transparent" stroke="#2f2f3b" stroke-width="1"/>
+  <text x="140" y="853" text-anchor="middle" font-family="system-ui" font-size="13" fill="#ececf3">Настройки</text>
+
+  <!-- Main chat area -->
+  <!-- Header -->
+  <rect x="280" y="0" width="1320" height="72" fill="#1d1d25"/>
+  <rect x="280" y="71" width="1320" height="1" fill="#2f2f3b"/>
+
+  <text x="310" y="40" font-family="system-ui" font-size="18" font-weight="600" fill="#ececf3">Обсуждение архитектуры llgc</text>
+  <rect x="580" y="28" width="140" height="24" rx="4" fill="#2f2f3b"/>
+  <text x="650" y="44" text-anchor="middle" font-family="system-ui" font-size="11" fill="#a4a4b8">Ollama</text>
+  <rect x="730" y="28" width="160" height="24" rx="4" fill="#2f2f3b"/>
+  <text x="810" y="44" text-anchor="middle" font-family="system-ui" font-size="11" fill="#a4a4b8">llama3.1:8b</text>
+
+  <rect x="1480" y="22" width="100" height="32" rx="6" fill="#2f2f3b"/>
+  <text x="1530" y="41" text-anchor="middle" font-family="system-ui" font-size="12" fill="#ececf3">Новый чат</text>
+  <rect x="1360" y="22" width="100" height="32" rx="6" fill="transparent" stroke="#2f2f3b" stroke-width="1"/>
+  <text x="1410" y="41" text-anchor="middle" font-family="system-ui" font-size="12" fill="#a4a4b8">Параметры</text>
+
+  <!-- Messages -->
+  <!-- User message -->
+  <circle cx="320" cy="150" r="18" fill="#3a3a4a"/>
+  <text x="320" y="156" text-anchor="middle" font-family="system-ui" font-size="14" font-weight="bold" fill="white">Я</text>
+
+  <rect x="350" y="110" width="700" height="80" rx="18" fill="#2c2a4a" stroke="#3d3873" stroke-width="1"/>
+  <text x="370" y="155" font-family="system-ui" font-size="15" fill="#ececf3">Привет! Можешь объяснить, как работает парсинг тегов &lt;thinking&gt; в llgc?</text>
+  <text x="980" y="172" font-family="system-ui" font-size="11" fill="#a4a4b8">14:32</text>
+
+  <!-- Assistant message -->
+  <circle cx="320" cy="280" r="18" fill="#7c6cf0"/>
+  <text x="320" y="286" text-anchor="middle" font-family="system-ui" font-size="14" font-weight="bold" fill="white">AI</text>
+
+  <rect x="350" y="240" width="900" height="180" rx="18" fill="#23232d" stroke="#2f2f3b" stroke-width="1"/>
+  <text x="370" y="270" font-family="system-ui" font-size="11" font-weight="600" fill="#a4a4b8">Размышление ▾</text>
+  <rect x="370" y="285" width="860" height="120" fill="#14141a" rx="6"/>
+  <text x="385" y="310" font-family="system-ui" font-size="12" fill="#a4a4b8">
+    <tspan x="385">Пользователь спрашивает про парсинг тегов thinking.</tspan>
+    <tspan x="385" dy="18">В llgc используется ThinkSplit — инкрементальный парсер,</tspan>
+    <tspan x="385" dy="18">который корректно обрабатывает теги, разбитые между чанками SSE.</tspan>
+    <tspan x="385" dy="18">Поддерживаются &lt;thinking&gt; и &#x3C;?xml?&gt; варианты.</tspan>
+  </text>
+
+  <text x="370" y="420" font-family="system-ui" font-size="15" fill="#ececf3">
+    <tspan x="370">В llgc парсинг тегов &lt;thinking&gt; реализован через модуль <code style="color:#7c6cf0">think.rs</code>.</tspan>
+    <tspan x="370" dy="24">Класс <code style="color:#7c6cf0">ThinkSplit</code> сохраняет состояние между чанками,</tspan>
+    <tspan x="370" dy="24">поэтому теги, пришедшие кусками (например, "&lt;thi" + "nk&gt;"),</tspan>
+    <tspan x="370" dy="24">корректно собираются и извлекаются.</tspan>
+  </text>
+  <text x="1180" y="455" font-family="system-ui" font-size="11" fill="#a4a4b8">14:33</text>
+
+  <!-- Composer area -->
+  <rect x="280" y="720" width="1320" height="180" fill="#1d1d25"/>
+  <rect x="280" y="720" width="1320" height="1" fill="#2f2f3b"/>
+
+  <rect x="330" y="750" width="1120" height="120" rx="12" fill="#14141a" stroke="#2f2f3b" stroke-width="1"/>
+  <text x="350" y="810" font-family="system-ui" font-size="15" fill="#6b6b7f">Напишите сообщение…</text>
+
+  <rect x="1350" y="770" width="120" height="44" rx="8" fill="#7c6cf0"/>
+  <text x="1410" y="797" text-anchor="middle" font-family="system-ui" font-size="14" font-weight="600" fill="white">Отправить</text>
+
+  <text x="350" y="880" font-family="system-ui" font-size="11" fill="#a4a4b8">Enter — отправить · Shift+Enter — перенос строки</text>
+</svg>
