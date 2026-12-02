@@ -9,10 +9,11 @@ use iced::widget::{
 use iced::{
     Background, Border, Color, Element, Fill, Font, Length, Padding, Theme,
 };
+use iced_selection::markdown::view as markdown_view;
 
 use crate::app::{
     can_retry_last, streaming_message, App, Message, PanelEdge, ProviderForm, Screen, UiMessage,
-    CHAT_SCROLL, COMPOSER,
+    CHAT_SCROLL, CHAT_TITLE, COMPOSER,
 };
 
 // --- Геометрия ---
@@ -527,14 +528,56 @@ fn chat_header(app: &App) -> Element<'_, Message> {
         chat.model.clone()
     };
 
-    container(
-        row![
+    let title_section: Element<'_, Message> = match &app.chat_title {
+        Some(draft) => {
+            let title_input: Element<'_, Message> = text_input("Название чата", draft)
+                .id(CHAT_TITLE)
+                .font(face())
+                .on_input(Message::ChatTitle)
+                .on_submit(Message::SaveChatTitle)
+                .padding([8, 10])
+                .size(17)
+                .style(input_style)
+                .width(Fill)
+                .into();
             column![
-                label(&chat.title).size(18).font(semibold()).color(TEXT),
-                row![pill(provider), pill(model)].spacing(6),
+                title_input,
+                row![
+                    button(label("Сохранить").size(12))
+                        .on_press(Message::SaveChatTitle)
+                        .padding([6, 12])
+                        .style(primary_button),
+                    button(label("Отмена").size(12))
+                        .on_press(Message::CancelChatTitle)
+                        .padding([6, 12])
+                        .style(ghost_button),
+                ]
+                .spacing(8),
             ]
             .spacing(6)
-            .width(Fill),
+            .width(Fill)
+            .into()
+        }
+        None => column![
+            row![
+                label(&chat.title).size(18).font(semibold()).color(TEXT),
+                button(label("✏").size(16))
+                    .on_press(Message::EditChatTitle)
+                    .padding([2, 8])
+                    .style(ghost_button),
+            ]
+            .spacing(4)
+            .align_y(iced::Center),
+            row![pill(provider), pill(model)].spacing(6),
+        ]
+        .spacing(6)
+        .width(Fill)
+        .into(),
+    };
+
+    container(
+        row![
+            title_section,
             button(label("Новый чат").size(12))
                 .on_press(Message::NewChat)
                 .padding([7, 12])
@@ -741,7 +784,7 @@ fn message_view<'a>(
             ));
         } else {
             parts.push(
-                iced::widget::markdown::view(message.markdown.items(), markdown_settings(theme))
+                markdown_view(message.markdown.items(), markdown_settings(theme))
                     .map(Message::OpenLink),
             );
         }
@@ -1211,10 +1254,20 @@ fn settings(app: &App) -> Element<'_, Message> {
                 .placeholder("Например: отвечай кратко и по делу.")
                 .on_action(Message::SystemPrompt)
                 .style(editor_style)
-                .height(Length::Fixed(86.0))
+                .height(if app.system_prompt_expanded {
+                    Length::Fixed(300.0)
+                } else {
+                    Length::Fixed(86.0)
+                })
                 .padding(10)
                 .into(),
-            button(label("Развернуть").size(12)).on_press(Message::ToggleInspector).into(),
+            button(label(if app.system_prompt_expanded {
+                "Свернуть"
+            } else {
+                "Развернуть"
+            }).size(12))
+            .on_press(Message::ToggleSystemPromptExpand)
+            .into(),
         ],
     );
 
@@ -2083,6 +2136,8 @@ fn editor_style(_theme: &Theme, _status: text_editor::Status) -> text_editor::St
     let mut style = text_editor::default(&dummy_theme(), text_editor::Status::Active);
     style.background = FIELD.into();
     style.border.radius = RADIUS_MD.into();
+    style.value = TEXT;
+    style.selection = ACCENT;
     style
 }
 

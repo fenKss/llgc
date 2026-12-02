@@ -12,6 +12,7 @@ use crate::think;
 
 pub(crate) const CHAT_SCROLL: &str = "chat-scroll";
 pub(crate) const COMPOSER: &str = "composer";
+pub(crate) const CHAT_TITLE: &str = "chat-title";
 
 pub(crate) struct App {
     pub db: Option<Db>,
@@ -22,6 +23,7 @@ pub(crate) struct App {
     pub presets: Vec<Preset>,
     pub models: Vec<String>,
     pub active: Option<ActiveChat>,
+    pub chat_title: Option<String>,
     pub composer: text_editor::Content,
     pub prompt_name: String,
     pub selected_preset: Option<String>,
@@ -40,6 +42,7 @@ pub(crate) struct App {
     pub last_exchange: Option<openai::Exchange>,
     pub show_exchange: bool,
     pub show_inspector: bool,
+    pub system_prompt_expanded: bool,
     pub stick_to_bottom: bool,
     pub sidebar_width: f32,
     pub settings_width: f32,
@@ -152,10 +155,15 @@ pub(crate) enum Message {
     DeleteMessage(i64),
     ToggleExchange,
     ToggleInspector,
+    ToggleSystemPromptExpand,
     FillComposer(String),
     NewChat,
     OpenChat(i64),
     DeleteChat(i64),
+    EditChatTitle,
+    ChatTitle(String),
+    SaveChatTitle,
+    CancelChatTitle,
     ImportFile,
     ImportPicked(Result<Option<String>, String>),
     BeginPaste,
@@ -237,6 +245,7 @@ impl App {
             presets: Vec::new(),
             models: Vec::new(),
             active: None,
+            chat_title: None,
             composer: text_editor::Content::new(),
             prompt_name: String::new(),
             selected_preset: None,
@@ -255,6 +264,7 @@ impl App {
             last_exchange: None,
             show_exchange: false,
             show_inspector: true,
+            system_prompt_expanded: false,
             stick_to_bottom: true,
             sidebar_width: 248.0,
             settings_width: 300.0,
@@ -439,6 +449,10 @@ impl App {
                 self.show_inspector = !self.show_inspector;
                 Task::none()
             }
+            Message::ToggleSystemPromptExpand => {
+                self.system_prompt_expanded = !self.system_prompt_expanded;
+                Task::none()
+            }
             Message::FillComposer(text) => {
                 self.composer = text_editor::Content::with_text(&text);
                 iced::widget::operation::focus(COMPOSER)
@@ -448,6 +462,36 @@ impl App {
             Message::NewChat => self.new_chat(),
             Message::OpenChat(id) => self.open_chat(id),
             Message::DeleteChat(id) => self.delete_chat(id),
+            Message::EditChatTitle => {
+                if let Some(chat) = &self.active {
+                    self.chat_title = Some(chat.title.clone());
+                }
+                iced::widget::operation::focus(CHAT_TITLE)
+            }
+            Message::ChatTitle(text) => {
+                self.chat_title = Some(text);
+                Task::none()
+            }
+            Message::SaveChatTitle => {
+                let Some(draft) = self.chat_title.take() else {
+                    return Task::none();
+                };
+                let title = draft.trim().to_string();
+                if title.is_empty() {
+                    self.error = "Введите название чата".into();
+                    return Task::none();
+                }
+                if let Some(chat) = &mut self.active {
+                    chat.title = title.clone();
+                }
+                self.save_active();
+                self.reload_ok();
+                Task::none()
+            }
+            Message::CancelChatTitle => {
+                self.chat_title = None;
+                Task::none()
+            }
             Message::ImportFile => Task::perform(pick_json(), Message::ImportPicked),
             Message::ImportPicked(Ok(None)) => Task::none(),
             Message::ImportPicked(Ok(Some(text))) => self.import_text(&text),
