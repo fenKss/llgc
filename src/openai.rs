@@ -27,10 +27,15 @@ pub struct CompletionRequest {
     pub model: String,
     pub messages: Vec<ApiMessage>,
     pub temperature: f64,
-    pub top_p: f64,
+    /// `None` — ключ `top_p` в JSON не попадает.
+    pub top_p: Option<f64>,
     pub max_tokens: Option<i64>,
     pub stream: bool,
 }
+
+/// Пауза между чанками, после которой поток считается зависшим.
+/// Общего лимита на длину ответа нет: долгая генерация с живым потоком проходит.
+const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 
 pub fn join_url(base: &str, path: &str) -> String {
     let base = base.trim().trim_end_matches('/');
@@ -69,7 +74,10 @@ async fn run(sender: &mut sipper::Sender<Piece>, request: CompletionRequest) -> 
         Err(error) => return failed(exchange, error.to_string()),
     };
 
-    let mut call = client.post(&url).json(&request.body());
+    let payload = request.body();
+    let payload_text =
+        serde_json::to_string_pretty(&payload).unwrap_or_else(|_| payload.to_string());
+    let mut call = client.post(&url).json(&payload);
     if !request.api_key.is_empty() {
         call = call.bearer_auth(&request.api_key);
     }
@@ -77,7 +85,7 @@ async fn run(sender: &mut sipper::Sender<Piece>, request: CompletionRequest) -> 
         Ok(http) => http,
         Err(error) => return failed(exchange, error.to_string()),
     };
-    exchange.request = describe_request(&http);
+    exchange.request = request_log(&http, &payload_text);
 
     let response = match client.execute(http).await {
         Ok(response) => response,
@@ -112,29 +120,44 @@ async fn run(sender: &mut sipper::Sender<Piece>, request: CompletionRequest) -> 
             Ok(text) => text,
             Err(error) => return failed(exchange, error.to_string()),
         };
+        let mut raw = RawLog::new();
+        raw.push(&text);
         match decode_body(&text) {
             Ok(pieces) => {
                 for piece in pieces {
                     sender.send(piece).await;
                 }
-                exchange.response.push_str("\n\nтело: разобрано");
+                append_logged(&mut exchange.response, &raw);
                 CallResult {
                     error: None,
                     exchange,
                 }
             }
             Err(error) => {
-                append_body(&mut exchange.response, &text);
+                append_logged(&mut exchange.response, &raw);
                 failed(exchange, error)
             }
         }
     } else {
         let mut decoder = SseDecoder::new();
+        let mut raw = RawLog::new();
         let mut stream = response.bytes_stream();
-        while let Some(chunk) = stream.next().await {
+        loop {
+            let chunk = match tokio::time::timeout(IDLE_TIMEOUT, stream.next()).await {
+                Ok(Some(chunk)) => chunk,
+                Ok(None) => break,
+                Err(_elapsed) => {
+                    append_logged(&mut exchange.response, &raw);
+                    exchange
+                        .response
+                        .push_str("\n\nпоток прервался\nнет данных 60 с");
+                    return failed(exchange, "Нет данных от провайдера 60 с".into());
+                }
+            };
             let chunk = match chunk {
                 Ok(chunk) => chunk,
                 Err(error) => {
+                    append_logged(&mut exchange.response, &raw);
                     exchange
                         .response
                         .push_str(&format!("\n\nпоток прервался\n{error}"));
@@ -142,6 +165,7 @@ async fn run(sender: &mut sipper::Sender<Piece>, request: CompletionRequest) -> 
                 }
             };
             let text = String::from_utf8_lossy(&chunk);
+            raw.push(&text);
             for piece in decoder.push(&text) {
                 sender.send(piece).await;
             }
@@ -151,13 +175,14 @@ async fn run(sender: &mut sipper::Sender<Piece>, request: CompletionRequest) -> 
                 for piece in pieces {
                     sender.send(piece).await;
                 }
-                exchange.response.push_str("\n\nтело: поток завершился");
+                append_logged(&mut exchange.response, &raw);
                 CallResult {
                     error: None,
                     exchange,
                 }
             }
             Err(error) => {
+                append_logged(&mut exchange.response, &raw);
                 exchange
                     .response
                     .push_str(&format!("\n\nпоток прервался\n{error}"));
@@ -178,6 +203,12 @@ fn describe_request(request: &reqwest::Request) -> String {
     let mut lines = vec![format!("{} {}", request.method(), request.url())];
     lines.extend(format_headers(request.headers()));
     lines.join("\n")
+}
+
+fn request_log(request: &reqwest::Request, body: &str) -> String {
+    let mut text = describe_request(request);
+    append_body(&mut text, body);
+    text
 }
 
 fn describe_response(response: &reqwest::Response) -> String {
@@ -210,6 +241,55 @@ fn header_value(name: &reqwest::header::HeaderName, value: &reqwest::header::Hea
 fn append_body(response: &mut String, body: &str) {
     response.push_str("\n\n");
     response.push_str(&clip(body));
+}
+
+/// Сырой ответ в журнале: не длиннее `clip`, с пометкой, если хвост отброшен.
+struct RawLog {
+    text: String,
+    chars: usize,
+    truncated: bool,
+}
+
+impl RawLog {
+    fn new() -> Self {
+        Self {
+            text: String::new(),
+            chars: 0,
+            truncated: false,
+        }
+    }
+
+    fn push(&mut self, chunk: &str) {
+        if self.truncated {
+            return;
+        }
+        const LIMIT: usize = 8_000;
+        let room = LIMIT.saturating_sub(self.chars);
+        if room == 0 {
+            self.truncated = true;
+            return;
+        }
+        let mut count = 0;
+        for (index, _) in chunk.char_indices() {
+            if count == room {
+                self.text.push_str(&chunk[..index]);
+                self.chars += count;
+                self.truncated = true;
+                return;
+            }
+            count += 1;
+        }
+        self.text.push_str(chunk);
+        self.chars += count;
+    }
+}
+
+fn append_logged(target: &mut String, raw: &RawLog) {
+    target.push_str("\n\n");
+    target.push_str(&raw.text);
+    if raw.truncated {
+        target.push_str("\n…обрезано");
+    }
 }
 
 fn clip(text: &str) -> String {
@@ -292,9 +372,11 @@ impl CompletionRequest {
             "model": self.model,
             "messages": messages,
             "temperature": self.temperature,
-            "top_p": self.top_p,
             "stream": self.stream,
         });
+        if let Some(top_p) = self.top_p {
+            body["top_p"] = serde_json::json!(top_p);
+        }
         if let Some(max_tokens) = self.max_tokens {
             body["max_tokens"] = serde_json::json!(max_tokens);
         }
@@ -628,5 +710,57 @@ mod tests {
         assert!(text.contains("authorization: Bearer ••••"));
         assert!(text.contains("content-type: application/json"));
         assert!(!text.contains("secret-token"));
+    }
+
+    #[test]
+    fn request_log_includes_body_and_hides_the_key() {
+        let body = serde_json::json!({"model": "demo", "messages": []});
+        let body_text = serde_json::to_string_pretty(&body).unwrap();
+        let http = reqwest::Client::new()
+            .post("http://127.0.0.1/v1/chat/completions")
+            .bearer_auth("secret-token")
+            .body(body_text.clone())
+            .build()
+            .unwrap();
+        let text = request_log(&http, &body_text);
+        assert!(text.contains("POST http://127.0.0.1/v1/chat/completions"));
+        assert!(text.contains("authorization: Bearer ••••"));
+        assert!(text.contains("\"model\": \"demo\""));
+        assert!(!text.contains("secret-token"));
+    }
+
+    #[test]
+    fn omits_top_p_when_unset() {
+        let request = CompletionRequest {
+            base_url: "http://127.0.0.1/v1".into(),
+            api_key: String::new(),
+            model: "demo".into(),
+            messages: Vec::new(),
+            temperature: 0.7,
+            top_p: None,
+            max_tokens: Some(32),
+            stream: true,
+        };
+        let body = request.body();
+        assert!(body.get("top_p").is_none());
+        assert_eq!(body["max_tokens"], 32);
+        assert_eq!(body["temperature"], 0.7);
+    }
+
+    #[test]
+    fn includes_top_p_when_set() {
+        let request = CompletionRequest {
+            base_url: "http://127.0.0.1/v1".into(),
+            api_key: String::new(),
+            model: "demo".into(),
+            messages: Vec::new(),
+            temperature: 0.7,
+            top_p: Some(0.9),
+            max_tokens: None,
+            stream: true,
+        };
+        let body = request.body();
+        assert_eq!(body["top_p"], serde_json::json!(0.9));
+        assert!(body.get("max_tokens").is_none());
     }
 }

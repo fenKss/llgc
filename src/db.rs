@@ -32,6 +32,7 @@ pub struct ChatRecord {
     pub system_prompt: String,
     pub temperature: f64,
     pub top_p: f64,
+    pub top_p_enabled: bool,
     pub max_tokens: Option<i64>,
     pub stream: bool,
     pub history_limit: i64,
@@ -54,6 +55,7 @@ pub struct NewChat {
     pub system_prompt: String,
     pub temperature: f64,
     pub top_p: f64,
+    pub top_p_enabled: bool,
     pub max_tokens: Option<i64>,
     pub stream: bool,
     pub history_limit: i64,
@@ -68,6 +70,7 @@ impl Default for NewChat {
             system_prompt: String::new(),
             temperature: 0.7,
             top_p: 1.0,
+            top_p_enabled: true,
             stream: true,
             max_tokens: None,
             history_limit: 40,
@@ -171,6 +174,7 @@ impl Db {
             )
             .map_err(|error| error.to_string())?;
         self.ensure_column("chats", "history_limit", "INTEGER NOT NULL DEFAULT 40")?;
+        self.ensure_column("chats", "top_p_enabled", "INTEGER NOT NULL DEFAULT 1")?;
         self.ensure_column("messages", "model", "TEXT NOT NULL DEFAULT ''")
     }
 
@@ -297,7 +301,7 @@ impl Db {
     pub fn load_chat(&self, id: i64) -> Result<Option<ChatRecord>, String> {
         self.conn
             .query_row(
-                "SELECT id, title, provider_id, model, system_prompt, temperature, top_p, max_tokens, stream, history_limit
+                "SELECT id, title, provider_id, model, system_prompt, temperature, top_p, max_tokens, stream, history_limit, top_p_enabled
                  FROM chats WHERE id = ?1",
                 params![id],
                 |row| {
@@ -309,6 +313,7 @@ impl Db {
                         system_prompt: row.get(4)?,
                         temperature: row.get(5)?,
                         top_p: row.get(6)?,
+                        top_p_enabled: row.get::<_, i64>(10)? != 0,
                         max_tokens: row.get(7)?,
                         stream: row.get::<_, i64>(8)? != 0,
                         history_limit: row.get(9)?,
@@ -346,8 +351,8 @@ impl Db {
         self.conn
             .execute(
                 "INSERT INTO chats (
-                    title, provider_id, model, system_prompt, temperature, top_p, max_tokens, stream, history_limit, updated_at
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                    title, provider_id, model, system_prompt, temperature, top_p, max_tokens, stream, history_limit, top_p_enabled, updated_at
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
                 params![
                     chat.title,
                     chat.provider_id,
@@ -358,6 +363,7 @@ impl Db {
                     chat.max_tokens,
                     if chat.stream { 1 } else { 0 },
                     chat.history_limit,
+                    if chat.top_p_enabled { 1 } else { 0 },
                     now_secs(),
                 ],
             )
@@ -378,8 +384,9 @@ impl Db {
                     max_tokens = ?7,
                     stream = ?8,
                     history_limit = ?9,
-                    updated_at = ?10
-                 WHERE id = ?11",
+                    top_p_enabled = ?10,
+                    updated_at = ?11
+                 WHERE id = ?12",
                 params![
                     chat.title,
                     chat.provider_id,
@@ -390,6 +397,7 @@ impl Db {
                     chat.max_tokens,
                     if chat.stream { 1 } else { 0 },
                     chat.history_limit,
+                    if chat.top_p_enabled { 1 } else { 0 },
                     now_secs(),
                     chat.id,
                 ],
@@ -432,8 +440,8 @@ impl Db {
             .map_err(|error| error.to_string())?;
         tx.execute(
             "INSERT INTO chats (
-                title, provider_id, model, system_prompt, temperature, top_p, max_tokens, stream, history_limit, updated_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                title, provider_id, model, system_prompt, temperature, top_p, max_tokens, stream, history_limit, top_p_enabled, updated_at
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             params![
                 chat.title,
                 chat.provider_id,
@@ -444,6 +452,7 @@ impl Db {
                 chat.max_tokens,
                 if chat.stream { 1 } else { 0 },
                 chat.history_limit,
+                if chat.top_p_enabled { 1 } else { 0 },
                 now_secs(),
             ],
         )
@@ -645,6 +654,7 @@ mod tests {
                 system_prompt: "Ещё короче".into(),
                 temperature: 0.4,
                 top_p: 0.9,
+                top_p_enabled: true,
                 max_tokens: None,
                 stream: false,
                 history_limit: 40,
@@ -670,6 +680,14 @@ mod tests {
         assert_eq!(chat.title, "Привет");
         assert!(!chat.stream);
         assert_eq!(chat.temperature, 0.4);
+        assert!(chat.top_p_enabled);
+        assert_eq!(chat.top_p, 0.9);
+        let mut disabled = chat.clone();
+        disabled.top_p_enabled = false;
+        db.update_chat(&disabled).unwrap();
+        let chat = db.load_chat(chat_id).unwrap().unwrap();
+        assert!(!chat.top_p_enabled);
+        assert_eq!(chat.top_p, 0.9);
         let messages = db.messages(chat_id).unwrap();
         assert_eq!(messages[0].id, user_id);
         assert_eq!(messages[1].content, "Здравствуйте!");

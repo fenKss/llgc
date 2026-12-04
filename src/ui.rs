@@ -174,8 +174,14 @@ fn sidebar(app: &App) -> Element<'_, Message> {
             .width(Fill)
             .padding([8, 10])
             .style(secondary_button),
+        button(label("Экспорт").size(13))
+            .on_press(Message::ExportChat)
+            .width(Fill)
+            .padding([8, 10])
+            .style(secondary_button),
     ]
-    .spacing(8);
+    .spacing(8)
+    .align_y(iced::Center);
 
     let navigation = column![
         nav_button("Провайдеры", Message::ShowProviders, false),
@@ -397,8 +403,10 @@ fn conversation(app: &App) -> Element<'_, Message> {
         );
     }
     if app.show_exchange {
+        let request_open = app.show_request_body;
+        let response_open = app.show_response_body;
         if let Some(exchange) = &app.last_exchange {
-            bottom.push(exchange_view(exchange));
+            bottom.push(exchange_view(exchange, request_open, response_open));
         }
     }
 
@@ -791,14 +799,16 @@ fn message_view<'a>(
         parts.push(muted("ответ собирается…").into());
     } else if !message.content.is_empty() {
         if is_user || message.show_raw {
-            // User messages always use selectable text editor
-            // Assistant messages use selectable text editor when show_raw is true
-            parts.push(selectable_message(
-                &message.content_view,
-                message.id,
-                15.0,
-                is_user,
-            ));
+            if streaming && !is_user {
+                parts.push(streaming_text(&message.content, 15.0));
+            } else {
+                parts.push(selectable_message(
+                    &message.content_view,
+                    message.id,
+                    15.0,
+                    is_user,
+                ));
+            }
         } else {
             // Assistant messages default to markdown view
             parts.push(
@@ -1054,7 +1064,11 @@ fn generating_indicator(pulse: u8) -> Element<'static, Message> {
     .into()
 }
 
-fn exchange_view(exchange: &crate::openai::Exchange) -> Element<'_, Message> {
+fn exchange_view(
+    exchange: &crate::openai::Exchange,
+    request_open: bool,
+    response_open: bool,
+) -> Element<'_, Message> {
     container(
         column![
             row![
@@ -1064,27 +1078,13 @@ fn exchange_view(exchange: &crate::openai::Exchange) -> Element<'_, Message> {
             ]
             .align_y(iced::Center),
             muted("То, что отправлено провайдеру, и сырой ответ."),
-            scrollable(
-                column![
-                    label("Запрос").size(11).font(semibold()).color(MUTED),
-                    label(&exchange.request)
-                        .font(Font::MONOSPACE)
-                        .size(11)
-                        .width(Fill),
-                    space::vertical().height(10),
-                    label("Ответ").size(11).font(semibold()).color(MUTED),
-                    label(&exchange.response)
-                        .font(Font::MONOSPACE)
-                        .size(11)
-                        .width(Fill),
-                ]
-                .spacing(4)
-                .padding(2),
-            )
-            .direction(scroll_direction())
-            .style(subtle_scroll)
-            .height(Length::Fixed(170.0))
-            .width(Fill),
+            exchange_part("Запрос", &exchange.request, request_open, Message::ToggleRequestBody),
+            exchange_part(
+                "Ответ",
+                &exchange.response,
+                response_open,
+                Message::ToggleResponseBody,
+            ),
         ]
         .spacing(8),
     )
@@ -1092,6 +1092,64 @@ fn exchange_view(exchange: &crate::openai::Exchange) -> Element<'_, Message> {
     .width(Fill)
     .style(card)
     .into()
+}
+
+fn exchange_part<'a>(
+    title: &'a str,
+    text: &'a str,
+    expanded: bool,
+    toggle: Message,
+) -> Element<'a, Message> {
+    let (headers, body) = split_log(text);
+    let mut parts: Vec<Element<'_, Message>> = vec![
+        label(title).size(11).font(semibold()).color(MUTED).into(),
+        label(headers)
+            .font(Font::MONOSPACE)
+            .size(11)
+            .width(Fill)
+            .into(),
+    ];
+    if let Some(body) = body {
+        parts.push(
+            button(
+                label(if expanded {
+                    "Скрыть"
+                } else {
+                    "Показать полностью"
+                })
+                .size(11),
+            )
+            .on_press(toggle)
+            .padding([2, 6])
+            .style(ghost_button)
+            .into(),
+        );
+        if expanded {
+            parts.push(
+                scrollable(
+                    label(body)
+                        .font(Font::MONOSPACE)
+                        .size(11)
+                        .width(Fill),
+                )
+                .direction(scroll_direction())
+                .style(subtle_scroll)
+                .height(Length::Fixed(170.0))
+                .width(Fill)
+                .into(),
+            );
+        }
+    }
+    column(parts).spacing(4).width(Fill).into()
+}
+
+/// Заголовки журнала отделены от тела пустой строкой.
+fn split_log(text: &str) -> (&str, Option<&str>) {
+    match text.split_once("\n\n") {
+        Some((headers, body)) if !body.trim().is_empty() => (headers, Some(body)),
+        Some((headers, _)) => (headers, None),
+        None => (text, None),
+    }
 }
 
 fn thinking_card(message: &UiMessage, streaming: bool) -> Element<'_, Message> {
@@ -1111,7 +1169,7 @@ fn thinking_card(message: &UiMessage, streaming: bool) -> Element<'_, Message> {
 
     let mut parts: Vec<Element<'_, Message>> = vec![header.into()];
     if open {
-        parts.push(thinking_body(message));
+        parts.push(thinking_body(message, streaming));
     }
 
     container(column(parts).spacing(4))
@@ -1121,12 +1179,21 @@ fn thinking_card(message: &UiMessage, streaming: bool) -> Element<'_, Message> {
         .into()
 }
 
-fn thinking_body(message: &UiMessage) -> Element<'_, Message> {
-    scrollable(selectable_reasoning(&message.reasoning_view, message.id))
+fn thinking_body(message: &UiMessage, streaming: bool) -> Element<'_, Message> {
+    let body = if streaming {
+        streaming_text(&message.reasoning, 13.0)
+    } else {
+        selectable_reasoning(&message.reasoning_view, message.id)
+    };
+    scrollable(body)
         .direction(scroll_direction())
         .style(subtle_scroll)
         .height(Length::Fixed(220.0))
         .into()
+}
+
+fn streaming_text(value: &str, size: f32) -> Element<'_, Message> {
+    label(value).size(size).width(Fill).into()
 }
 
 fn settings(app: &App) -> Element<'_, Message> {
@@ -1252,6 +1319,10 @@ fn settings(app: &App) -> Element<'_, Message> {
             Message::TopP(f64::from(value))
         })
         .step(0.01_f32),
+        toggler(chat.top_p_enabled)
+            .font(face())
+            .label("Отправлять top_p")
+            .on_toggle(Message::TopPEnabled),
     ]
     .spacing(6);
 
@@ -1327,7 +1398,11 @@ fn settings(app: &App) -> Element<'_, Message> {
         "Сохранённые промпты",
         Some("Быстро переключайте заготовки для разных задач."),
         vec![
-            pick_list(preset_names, app.selected_preset.clone(), Message::PickPreset)
+            pick_list(
+                preset_names,
+                chat.selected_preset.clone(),
+                Message::PickPreset,
+            )
                 .font(face())
                 .placeholder("Загрузить промпт")
                 .width(Fill)

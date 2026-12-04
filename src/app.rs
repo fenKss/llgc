@@ -31,7 +31,6 @@ pub(crate) struct App {
     pub chat_title: Option<String>,
     pub composer: text_editor::Content,
     pub prompt_name: String,
-    pub selected_preset: Option<String>,
     pub form: ProviderForm,
     pub paste: Option<text_editor::Content>,
     pub error: String,
@@ -46,6 +45,8 @@ pub(crate) struct App {
     pub editing: Option<MessageEdit>,
     pub last_exchange: Option<openai::Exchange>,
     pub show_exchange: bool,
+    pub show_request_body: bool,
+    pub show_response_body: bool,
     pub show_inspector: bool,
     pub system_prompt_expanded: bool,
     pub stick_to_bottom: bool,
@@ -79,8 +80,11 @@ pub(crate) struct ActiveChat {
     pub provider_id: Option<i64>,
     pub model: String,
     pub system_prompt: text_editor::Content,
+    /// Заготовка, загруженная в этот чат в текущей сессии. В базу не пишется.
+    pub selected_preset: Option<String>,
     pub temperature: f64,
     pub top_p: f64,
+    pub top_p_enabled: bool,
     pub max_tokens: Option<i64>,
     pub max_tokens_text: String,
     pub stream: bool,
@@ -108,6 +112,9 @@ struct Live {
     generation: u64,
     chat_id: i64,
     message_id: i64,
+    stored_content: String,
+    stored_reasoning: String,
+    stored_model: String,
     _handle: iced::task::Handle,
 }
 
@@ -164,6 +171,8 @@ pub(crate) enum Message {
     CancelEdit,
     DeleteMessage(i64),
     ToggleExchange,
+    ToggleRequestBody,
+    ToggleResponseBody,
     ToggleInspector,
     ToggleSystemPromptExpand,
     FillComposer(String),
@@ -176,6 +185,8 @@ pub(crate) enum Message {
     CancelChatTitle,
     ImportFile,
     ImportPicked(Result<Option<String>, String>),
+    ExportChat,
+    ExportSaved(Result<bool, String>),
     BeginPaste,
     Paste(text_editor::Action),
     ConfirmPaste,
@@ -202,6 +213,7 @@ pub(crate) enum Message {
     ModelsReady(i64, Result<Vec<String>, String>),
     Temperature(f64),
     TopP(f64),
+    TopPEnabled(bool),
     MaxTokens(String),
     Stream(bool),
     PromptName(String),
@@ -260,7 +272,6 @@ impl App {
             chat_title: None,
             composer: text_editor::Content::new(),
             prompt_name: String::new(),
-            selected_preset: None,
             form: ProviderForm::default(),
             paste: None,
             error: String::new(),
@@ -275,6 +286,8 @@ impl App {
             editing: None,
             last_exchange: None,
             show_exchange: false,
+            show_request_body: false,
+            show_response_body: false,
             show_inspector: true,
             system_prompt_expanded: false,
             stick_to_bottom: true,
@@ -348,6 +361,9 @@ impl App {
                 let edit = action.is_edit();
                 if let Some(chat) = &mut self.active {
                     chat.system_prompt.perform(action);
+                    if edit {
+                        chat.selected_preset = None;
+                    }
                 }
                 if edit {
                     self.save_active();
@@ -359,6 +375,7 @@ impl App {
             Message::Stop => self.stop(),
             Message::Pulse => {
                 self.pulse = self.pulse.wrapping_add(1);
+                self.persist_live();
                 Task::none()
             }
             Message::BrowseMessage(id, action) => {
@@ -460,6 +477,14 @@ impl App {
                 self.show_exchange = !self.show_exchange;
                 Task::none()
             }
+            Message::ToggleRequestBody => {
+                self.show_request_body = !self.show_request_body;
+                Task::none()
+            }
+            Message::ToggleResponseBody => {
+                self.show_response_body = !self.show_response_body;
+                Task::none()
+            }
             Message::ToggleInspector => {
                 self.show_inspector = !self.show_inspector;
                 Task::none()
@@ -511,6 +536,17 @@ impl App {
                 Task::none()
             }
             Message::ImportFile => Task::perform(pick_json(), Message::ImportPicked),
+            Message::ExportChat => export_active(self),
+            Message::ExportSaved(Ok(true)) => {
+                self.notice = "Чат экспортирован".into();
+                self.error.clear();
+                Task::none()
+            }
+            Message::ExportSaved(Ok(false)) => Task::none(),
+            Message::ExportSaved(Err(error)) => {
+                self.error = error;
+                Task::none()
+            }
             Message::ImportPicked(Ok(None)) => Task::none(),
             Message::ImportPicked(Ok(Some(text))) => self.import_text(&text),
             Message::ImportPicked(Err(error)) => {
@@ -676,6 +712,13 @@ impl App {
                 self.save_active();
                 Task::none()
             }
+            Message::TopPEnabled(enabled) => {
+                if let Some(chat) = &mut self.active {
+                    chat.top_p_enabled = enabled;
+                }
+                self.save_active();
+                Task::none()
+            }
             Message::MaxTokens(text) => {
                 if let Some(chat) = &mut self.active {
                     chat.max_tokens_text = text;
@@ -719,6 +762,9 @@ impl App {
                     if let Some(message) = chat.messages.iter_mut().find(|message| message.id == id)
                     {
                         message.show_raw = !message.show_raw;
+                        if message.show_raw {
+                            refresh_message_views(message);
+                        }
                     }
                 }
                 Task::none()
@@ -760,6 +806,7 @@ impl App {
                 system_prompt: String::new(), // Reset system prompt for new chat
                 temperature: chat.temperature,
                 top_p: chat.top_p,
+                top_p_enabled: chat.top_p_enabled,
                 max_tokens: chat.max_tokens,
                 stream: chat.stream,
                 history_limit: chat.history_limit,
@@ -811,6 +858,8 @@ impl App {
             self.paste = None;
             self.editing = None;
             self.show_exchange = false;
+            self.collapse_exchange();
+            self.sync_prompt_name();
             self.stick_to_bottom = true;
             self.error.clear();
             let models = provider_id
@@ -828,6 +877,8 @@ impl App {
             .as_ref()
             .and_then(|db| Some((db.load_chat(id), db.messages(id))));
         let Some((record, messages)) = loaded else {
+            self.collapse_exchange();
+            self.sync_prompt_name();
             return Task::none();
         };
         match (record, messages) {
@@ -840,6 +891,8 @@ impl App {
                 self.paste = None;
                 self.editing = None;
                 self.show_exchange = false;
+                self.collapse_exchange();
+                self.sync_prompt_name();
                 self.stick_to_bottom = true;
                 self.error.clear();
                 let models = provider_id
@@ -852,10 +905,14 @@ impl App {
             }
             (Ok(None), _) => {
                 self.error = "Чат не найден".into();
+                self.collapse_exchange();
+                self.sync_prompt_name();
                 Task::none()
             }
             (Err(error), _) | (_, Err(error)) => {
                 self.error = error;
+                self.collapse_exchange();
+                self.sync_prompt_name();
                 Task::none()
             }
         }
@@ -883,6 +940,7 @@ impl App {
         if self.active.as_ref().is_some_and(|chat| chat.id == id) {
             self.active = None;
             self.composer = text_editor::Content::new();
+            self.sync_prompt_name();
         }
         self.reload_ok();
         if self.active.is_none() {
@@ -942,6 +1000,7 @@ impl App {
                 system_prompt: chat.system_prompt.text(),
                 temperature: chat.temperature,
                 top_p: chat.top_p,
+                top_p_enabled: chat.top_p_enabled,
                 max_tokens: chat.max_tokens,
                 stream: chat.stream,
                 history_limit: chat.history_limit,
@@ -1139,7 +1198,7 @@ impl App {
                 model: chat.model.trim().to_string(),
                 messages: api_messages,
                 temperature: chat.temperature,
-                top_p: chat.top_p,
+                top_p: chat.top_p_enabled.then_some(chat.top_p),
                 max_tokens: chat.max_tokens,
                 stream: chat.stream,
             },
@@ -1166,6 +1225,9 @@ impl App {
                 generation,
                 chat_id,
                 message_id: assistant_id,
+                stored_content: String::new(),
+                stored_reasoning: String::new(),
+                stored_model: String::new(),
                 _handle: handle.abort_on_drop(),
             },
         );
@@ -1208,8 +1270,6 @@ impl App {
                         if !text.is_empty() {
                             let starting = message.content.is_empty();
                             message.content.push_str(&text);
-                            message.content_view =
-                                text_editor::Content::with_text(&message.content);
                             message.markdown.push_str(&text);
                             if starting && !message.user_toggled {
                                 message.thinking_open = false;
@@ -1222,8 +1282,6 @@ impl App {
                             let starting =
                                 message.reasoning.is_empty() && message.content.is_empty();
                             message.reasoning.push_str(&text);
-                            message.reasoning_view =
-                                text_editor::Content::with_text(&message.reasoning);
                             if starting && !message.user_toggled {
                                 message.thinking_open = true;
                             }
@@ -1276,6 +1334,7 @@ impl App {
         // Only surface the exchange/error for the chat the user is looking at.
         if self.active.as_ref().is_some_and(|chat| chat.id == chat_id) {
             self.last_exchange = Some(result.exchange);
+            self.collapse_exchange();
             if let Some(error) = result.error {
                 self.error = error;
                 self.show_exchange = true;
@@ -1378,7 +1437,51 @@ impl App {
             }
             return;
         }
+        if let Some(chat) = self.chat_mut(chat_id) {
+            if let Some(message) = chat.messages.iter_mut().find(|message| message.id == id) {
+                refresh_message_views(message);
+            }
+        }
         self.persist_message(chat_id, id);
+    }
+
+    /// Пока идёт генерация, пишет уже пришедший текст, не дожидаясь Done.
+    fn persist_live(&mut self) {
+        let ids: Vec<(i64, i64)> = self
+            .live
+            .values()
+            .map(|live| (live.chat_id, live.message_id))
+            .collect();
+        for (chat_id, message_id) in ids {
+            let Some((content, reasoning, model)) = self.chat_mut(chat_id).and_then(|chat| {
+                chat.messages
+                    .iter()
+                    .find(|message| message.id == message_id)
+                    .map(|message| {
+                        (
+                            message.content.clone(),
+                            message.reasoning.clone(),
+                            message.model.clone(),
+                        )
+                    })
+            }) else {
+                continue;
+            };
+            let unchanged = self.live.get(&chat_id).is_some_and(|live| {
+                live.stored_content == content
+                    && live.stored_reasoning == reasoning
+                    && live.stored_model == model
+            });
+            if unchanged || (content.is_empty() && reasoning.is_empty() && model.is_empty()) {
+                continue;
+            }
+            self.persist_message(chat_id, message_id);
+            if let Some(live) = self.live.get_mut(&chat_id) {
+                live.stored_content = content;
+                live.stored_reasoning = reasoning;
+                live.stored_model = model;
+            }
+        }
     }
 
     fn persist_message(&mut self, chat_id: i64, id: i64) {
@@ -1415,6 +1518,7 @@ impl App {
             system_prompt: chat.system_prompt.text(),
             temperature: chat.temperature,
             top_p: chat.top_p,
+            top_p_enabled: chat.top_p_enabled,
             max_tokens: chat.max_tokens,
             stream: chat.stream,
             history_limit: chat.history_limit,
@@ -1544,8 +1648,10 @@ impl App {
         let body = preset.body.clone();
         if let Some(chat) = &mut self.active {
             chat.system_prompt = text_editor::Content::with_text(&body);
+            chat.selected_preset = Some(name.to_string());
+        } else {
+            return Task::none();
         }
-        self.selected_preset = Some(name.to_string());
         self.prompt_name = name.to_string();
         self.save_active();
         Task::none()
@@ -1566,7 +1672,9 @@ impl App {
         };
         match db.save_preset(&name, &body) {
             Ok(()) => {
-                self.selected_preset = Some(name.clone());
+                if let Some(chat) = &mut self.active {
+                    chat.selected_preset = Some(name.clone());
+                }
                 self.prompt_name = name;
                 self.error.clear();
                 self.notice = "Промпт сохранён".into();
@@ -1578,14 +1686,19 @@ impl App {
     }
 
     fn delete_preset(&mut self) -> Task<Message> {
-        let Some(name) = self.selected_preset.clone().or_else(|| {
-            let name = self.prompt_name.trim();
-            if name.is_empty() {
-                None
-            } else {
-                Some(name.to_string())
-            }
-        }) else {
+        let Some(name) = self
+            .active
+            .as_ref()
+            .and_then(|chat| chat.selected_preset.clone())
+            .or_else(|| {
+                let name = self.prompt_name.trim();
+                if name.is_empty() {
+                    None
+                } else {
+                    Some(name.to_string())
+                }
+            })
+        else {
             self.error = "Выберите промпт".into();
             return Task::none();
         };
@@ -1596,12 +1709,37 @@ impl App {
             self.error = error;
             return Task::none();
         }
-        if self.selected_preset.as_deref() == Some(name.as_str()) {
-            self.selected_preset = None;
-        }
+        self.forget_preset(&name);
+        self.sync_prompt_name();
         self.notice = "Промпт удалён".into();
         self.reload_ok();
         Task::none()
+    }
+
+    fn sync_prompt_name(&mut self) {
+        self.prompt_name = self
+            .active
+            .as_ref()
+            .and_then(|chat| chat.selected_preset.clone())
+            .unwrap_or_default();
+    }
+
+    fn forget_preset(&mut self, name: &str) {
+        if let Some(chat) = &mut self.active {
+            if chat.selected_preset.as_deref() == Some(name) {
+                chat.selected_preset = None;
+            }
+        }
+        for chat in self.cached.values_mut() {
+            if chat.selected_preset.as_deref() == Some(name) {
+                chat.selected_preset = None;
+            }
+        }
+    }
+
+    fn collapse_exchange(&mut self) {
+        self.show_request_body = false;
+        self.show_response_body = false;
     }
 }
 
@@ -1613,8 +1751,10 @@ impl ActiveChat {
             provider_id: record.provider_id,
             model: record.model,
             system_prompt: text_editor::Content::with_text(&record.system_prompt),
+            selected_preset: None,
             temperature: record.temperature,
             top_p: record.top_p,
+            top_p_enabled: record.top_p_enabled,
             max_tokens: record.max_tokens,
             max_tokens_text: record
                 .max_tokens
@@ -1632,6 +1772,11 @@ impl ActiveChat {
 struct PreparedRequest {
     chat_id: i64,
     request: CompletionRequest,
+}
+
+fn refresh_message_views(message: &mut UiMessage) {
+    message.content_view = text_editor::Content::with_text(&message.content);
+    message.reasoning_view = text_editor::Content::with_text(&message.reasoning);
 }
 
 fn ui_message(message: StoredMessage) -> UiMessage {
@@ -1710,6 +1855,65 @@ mod history_tests {
         assert_eq!(kept.len(), 2);
         assert_eq!(kept[0].content, "4");
         assert_eq!(kept[1].content, "5");
+    }
+}
+
+#[cfg(test)]
+mod persist_tests {
+    use super::*;
+
+    #[test]
+    fn pulse_saves_partial_reply_before_done() {
+        let dir = std::env::temp_dir().join(format!(
+            "llgc-partial-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|duration| duration.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let db = Db::open_path(&dir.join("llgc.db")).unwrap();
+        let chat_id = db.create_chat(&NewChat::default()).unwrap();
+        let assistant_id = db.insert_message(chat_id, "assistant", "", "").unwrap();
+        let record = db.load_chat(chat_id).unwrap().unwrap();
+        let stored = db.messages(chat_id).unwrap();
+
+        let mut app = App::empty(None);
+        app.db = Some(db);
+        app.active = Some(ActiveChat::from_parts(record, stored));
+        let (_task, handle) = Task::<Message>::none().abortable();
+        app.live.insert(
+            chat_id,
+            Live {
+                generation: 1,
+                chat_id,
+                message_id: assistant_id,
+                stored_content: String::new(),
+                stored_reasoning: String::new(),
+                stored_model: String::new(),
+                _handle: handle.abort_on_drop(),
+            },
+        );
+
+        app.persist_live();
+        let still_empty = app.db.as_ref().unwrap().messages(chat_id).unwrap();
+        assert_eq!(still_empty[0].content, "");
+
+        if let Some(message) = app
+            .active
+            .as_mut()
+            .and_then(|chat| chat.messages.iter_mut().find(|message| message.id == assistant_id))
+        {
+            message.content = "частично".into();
+            message.reasoning = "ход".into();
+        }
+        app.persist_live();
+
+        let saved = app.db.as_ref().unwrap().messages(chat_id).unwrap();
+        assert_eq!(saved[0].content, "частично");
+        assert_eq!(saved[0].reasoning, "ход");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
@@ -1903,6 +2107,62 @@ pub fn can_retry_last(app: &App) -> bool {
                 .last()
                 .is_some_and(|message| message.role == "user")
         })
+}
+
+fn export_active(app: &mut App) -> Task<Message> {
+    let Some(chat) = &app.active else {
+        app.error = "Сначала откройте чат".into();
+        return Task::none();
+    };
+    let turns = chat
+        .messages
+        .iter()
+        .filter(|message| message.role == "user" || message.role == "assistant")
+        .map(|message| import::ExportTurn {
+            role: message.role.clone(),
+            content: message.content.clone(),
+            reasoning: message.reasoning.clone(),
+        })
+        .collect::<Vec<_>>();
+    let text = import::export_chat(&chat.system_prompt.text(), &turns);
+    let title = chat.title.clone();
+    app.error.clear();
+    Task::perform(save_json(title, text), Message::ExportSaved)
+}
+
+fn export_file_name(title: &str) -> String {
+    let name: String = title
+        .chars()
+        .map(|ch| {
+            if ch.is_control() || matches!(ch, '/' | '\\' | ':') {
+                '_'
+            } else {
+                ch
+            }
+        })
+        .collect();
+    let name = name.trim();
+    if name.is_empty() {
+        "chat.json".into()
+    } else {
+        format!("{name}.json")
+    }
+}
+
+async fn save_json(title: String, text: String) -> Result<bool, String> {
+    let Some(file) = rfd::AsyncFileDialog::new()
+        .set_title("Экспорт чата")
+        .set_file_name(export_file_name(&title))
+        .add_filter("JSON", &["json"])
+        .save_file()
+        .await
+    else {
+        return Ok(false);
+    };
+    file.write(text.as_bytes())
+        .await
+        .map(|()| true)
+        .map_err(|error| error.to_string())
 }
 
 async fn pick_json() -> Result<Option<String>, String> {

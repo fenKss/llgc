@@ -74,6 +74,47 @@ pub fn parse_import(text: &str) -> Result<ImportedChat, String> {
     })
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExportTurn {
+    pub role: String,
+    pub content: String,
+    pub reasoning: String,
+}
+
+/// JSON-массив в том виде, который принимает `parse_import`.
+/// Рассуждение возвращается внутрь `<think>`, чтобы повторный импорт его разобрал.
+pub fn export_chat(system_prompt: &str, messages: &[ExportTurn]) -> String {
+    let mut items = Vec::new();
+    let system = system_prompt.trim();
+    if !system.is_empty() {
+        items.push(serde_json::json!({
+            "role": "system",
+            "content": system,
+        }));
+    }
+    for message in messages {
+        if message.role != "user" && message.role != "assistant" {
+            continue;
+        }
+        if message.content.is_empty() && message.reasoning.is_empty() {
+            continue;
+        }
+        items.push(serde_json::json!({
+            "role": message.role,
+            "content": export_content(&message.content, &message.reasoning),
+        }));
+    }
+    serde_json::to_string_pretty(&items).unwrap_or_else(|_| "[]".into())
+}
+
+fn export_content(content: &str, reasoning: &str) -> String {
+    if reasoning.is_empty() {
+        content.to_string()
+    } else {
+        format!("<think>{reasoning}</think>{content}")
+    }
+}
+
 pub fn title_from(text: &str) -> String {
     let line = text
         .lines()
@@ -130,5 +171,36 @@ mod tests {
     fn unknown_role_is_rejected() {
         let error = parse_import(r#"[{"role":"tool","content":"x"}]"#).unwrap_err();
         assert!(error.contains("tool"));
+    }
+
+    #[test]
+    fn export_roundtrip_keeps_prompt_and_reasoning() {
+        let text = export_chat(
+            "Будь краток",
+            &[
+                ExportTurn {
+                    role: "user".into(),
+                    content: "Вопрос".into(),
+                    reasoning: String::new(),
+                },
+                ExportTurn {
+                    role: "assistant".into(),
+                    content: "Ответ".into(),
+                    reasoning: "мысль".into(),
+                },
+                ExportTurn {
+                    role: "assistant".into(),
+                    content: String::new(),
+                    reasoning: String::new(),
+                },
+            ],
+        );
+        let imported = parse_import(&text).unwrap();
+        assert_eq!(imported.system_prompt, "Будь краток");
+        assert_eq!(imported.title, "Вопрос");
+        assert_eq!(imported.messages.len(), 2);
+        assert_eq!(imported.messages[0].content, "Вопрос");
+        assert_eq!(imported.messages[1].content, "Ответ");
+        assert_eq!(imported.messages[1].reasoning, "мысль");
     }
 }
