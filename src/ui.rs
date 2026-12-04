@@ -12,8 +12,8 @@ use iced::{
 use iced_selection::markdown::view as markdown_view;
 
 use crate::app::{
-    can_retry_last, streaming_message, App, Message, PanelEdge, ProviderForm, Screen, UiMessage,
-    CHAT_SCROLL, CHAT_TITLE, COMPOSER,
+    can_retry_last, is_chat_generating, streaming_message, App, Message, PanelEdge, ProviderForm,
+    Screen, UiMessage, CHAT_SCROLL, CHAT_TITLE, COMPOSER,
 };
 
 // --- Геометрия ---
@@ -201,9 +201,23 @@ fn sidebar(app: &App) -> Element<'_, Message> {
 
     for chat in &app.chats {
         let active = app.active.as_ref().is_some_and(|open| open.id == chat.id);
+        let is_generating = is_chat_generating(app, chat.id);
+
+        let title_content: Element<'_, Message> = if is_generating {
+            row![
+                label(&chat.title).size(13).width(Fill),
+                generating_indicator(app.pulse),
+            ]
+            .spacing(8)
+            .align_y(iced::Center)
+            .into()
+        } else {
+            label(&chat.title).size(13).width(Fill).into()
+        };
+
         chat_items.push(
             row![
-                button(label(&chat.title).size(13).width(Fill))
+                button(title_content)
                     .on_press(Message::OpenChat(chat.id))
                     .width(Fill)
                     .padding([8, 10])
@@ -286,6 +300,7 @@ fn nav_button<'a>(title: &'a str, message: Message, active: bool) -> Element<'a,
 
 fn conversation(app: &App) -> Element<'_, Message> {
     let streaming = streaming_message(app);
+    let is_active_generating = streaming.is_some();
     let retry_id = can_retry_last(app)
         .then(|| {
             app.active
@@ -389,7 +404,7 @@ fn conversation(app: &App) -> Element<'_, Message> {
 
     let text = app.composer.text();
     let editor_height = composer_height(&text);
-    let can_send = streaming.is_none() && app.active.is_some() && !text.trim().is_empty();
+    let can_send = !is_active_generating && app.active.is_some() && !text.trim().is_empty();
 
     let editor = text_editor(&app.composer)
         .id(COMPOSER)
@@ -407,7 +422,7 @@ fn conversation(app: &App) -> Element<'_, Message> {
         })
         .size(15);
 
-    let action: Element<'_, Message> = if streaming.is_some() {
+    let action: Element<'_, Message> = if is_active_generating {
         button(label("Стоп").size(14))
             .on_press(Message::Stop)
             .padding([10, 18])
@@ -426,7 +441,7 @@ fn conversation(app: &App) -> Element<'_, Message> {
             .into()
     };
 
-    let hint: Element<'_, Message> = if streaming.is_some() {
+    let hint: Element<'_, Message> = if is_active_generating {
         row![activity(app.pulse), muted("Ассистент печатает…")]
             .spacing(8)
             .align_y(iced::Center)
@@ -747,7 +762,7 @@ fn message_view<'a>(
         .style(move |theme| avatar_style(is_user)(theme));
 
     // Кнопки действий (копировать / перегенерировать / изменить)
-    let actions = message_actions(message.id, can_retry);
+    let actions = message_actions(message.id, can_retry, !is_user, message.show_raw);
 
     // Заголовок сообщения: кто + действия
     let who = label(role).size(12).font(semibold()).color(MUTED);
@@ -775,14 +790,17 @@ fn message_view<'a>(
     } else if message.content.is_empty() && streaming && message.reasoning.is_empty() {
         parts.push(muted("ответ собирается…").into());
     } else if !message.content.is_empty() {
-        if is_user {
+        if is_user || message.show_raw {
+            // User messages always use selectable text editor
+            // Assistant messages use selectable text editor when show_raw is true
             parts.push(selectable_message(
                 &message.content_view,
                 message.id,
                 15.0,
-                true,
+                is_user,
             ));
         } else {
+            // Assistant messages default to markdown view
             parts.push(
                 markdown_view(message.markdown.items(), markdown_settings(theme))
                     .map(Message::OpenLink),
@@ -865,7 +883,7 @@ fn blinking_cursor() -> container::Style {
     }
 }
 
-fn message_actions(id: i64, can_retry: bool) -> Element<'static, Message> {
+fn message_actions(id: i64, can_retry: bool, is_assistant: bool, show_raw: bool) -> Element<'static, Message> {
     let mut actions: Vec<Element<'static, Message>> = Vec::new();
     if can_retry {
         actions.push(
@@ -897,6 +915,16 @@ fn message_actions(id: i64, can_retry: bool) -> Element<'static, Message> {
             .style(ghost_button)
             .into(),
     );
+    if is_assistant {
+        let label_text = if show_raw { "MD" } else { "Raw" };
+        actions.push(
+            button(label(label_text).size(11))
+                .on_press(Message::ToggleRawView(id))
+                .padding([3, 7])
+                .style(ghost_button)
+                .into(),
+        );
+    }
     row(actions).spacing(4).into()
 }
 
@@ -1003,6 +1031,25 @@ fn activity(pulse: u8) -> Element<'static, Message> {
             .into()
     }))
     .spacing(4)
+    .align_y(iced::Center)
+    .into()
+}
+
+/// Small animated indicator for the sidebar chat list showing active generation
+fn generating_indicator(pulse: u8) -> Element<'static, Message> {
+    let step = pulse % 3;
+    row((0..3).map(move |index| {
+        let on = index == step;
+        label("●")
+            .size(6)
+            .style(move |_theme: &Theme| {
+                text::Style {
+                    color: Some(if on { ACCENT_2 } else { MUTED }),
+                }
+            })
+            .into()
+    }))
+    .spacing(2)
     .align_y(iced::Center)
     .into()
 }

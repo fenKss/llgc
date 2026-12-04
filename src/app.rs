@@ -6,6 +6,7 @@ use iced::{Event, Element, Font, Subscription, Task, Theme};
 use crate::db::{
     Appearance, ChatRecord, ChatSummary, Db, NewChat, Preset, Provider, StoredMessage,
 };
+use std::collections::HashMap;
 use crate::import::{self, ImportedChat};
 use crate::openai::{self, ApiMessage, CallResult, CompletionRequest, Piece};
 use crate::think;
@@ -23,6 +24,10 @@ pub(crate) struct App {
     pub presets: Vec<Preset>,
     pub models: Vec<String>,
     pub active: Option<ActiveChat>,
+    /// Chats opened in this session that are not currently displayed.
+    /// Keeps composer drafts and in-flight streaming messages alive while
+    /// the user switches between chats.
+    cached: HashMap<i64, ActiveChat>,
     pub chat_title: Option<String>,
     pub composer: text_editor::Content,
     pub prompt_name: String,
@@ -47,7 +52,7 @@ pub(crate) struct App {
     pub sidebar_width: f32,
     pub settings_width: f32,
     resizing: Option<PanelResize>,
-    live: Option<Live>,
+    live: LiveMap,
     next_generation: u64,
 }
 
@@ -82,6 +87,7 @@ pub(crate) struct ActiveChat {
     pub history_limit: i64,
     pub history_limit_text: String,
     pub messages: Vec<UiMessage>,
+    pub composer: text_editor::Content,
 }
 
 pub(crate) struct UiMessage {
@@ -95,6 +101,7 @@ pub(crate) struct UiMessage {
     pub markdown: iced::widget::markdown::Content,
     pub thinking_open: bool,
     pub user_toggled: bool,
+    pub show_raw: bool,
 }
 
 struct Live {
@@ -103,6 +110,9 @@ struct Live {
     message_id: i64,
     _handle: iced::task::Handle,
 }
+
+// Per-chat live generations for parallel generation support
+type LiveMap = HashMap<i64, Live>;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Screen {
@@ -199,6 +209,7 @@ pub(crate) enum Message {
     SavePreset,
     DeletePreset,
     ToggleThinking(i64),
+    ToggleRawView(i64),
     OpenLink(String),
 }
 
@@ -245,6 +256,7 @@ impl App {
             presets: Vec::new(),
             models: Vec::new(),
             active: None,
+            cached: HashMap::new(),
             chat_title: None,
             composer: text_editor::Content::new(),
             prompt_name: String::new(),
@@ -269,7 +281,7 @@ impl App {
             sidebar_width: 248.0,
             settings_width: 300.0,
             resizing: None,
-            live: None,
+            live: HashMap::new(),
             next_generation: 1,
         }
     }
@@ -303,7 +315,7 @@ impl App {
 
     pub fn subscription(&self) -> Subscription<Message> {
         let mut subs = vec![iced::system::theme_changes().map(Message::ThemeMode)];
-        if self.live.is_some() {
+        if !self.live.is_empty() {
             subs.push(iced::time::every(iced::time::milliseconds(420)).map(|_| Message::Pulse));
         }
         if self.resizing.is_some() {
@@ -327,6 +339,9 @@ impl App {
             }
             Message::Composer(action) => {
                 self.composer.perform(action);
+                if let Some(chat) = &mut self.active {
+                    chat.composer = self.composer.clone();
+                }
                 Task::none()
             }
             Message::SystemPrompt(action) => {
@@ -455,6 +470,9 @@ impl App {
             }
             Message::FillComposer(text) => {
                 self.composer = text_editor::Content::with_text(&text);
+                if let Some(chat) = &mut self.active {
+                    chat.composer = self.composer.clone();
+                }
                 iced::widget::operation::focus(COMPOSER)
             }
             Message::Delta(generation, piece) => self.delta(generation, piece),
@@ -696,6 +714,15 @@ impl App {
                 }
                 Task::none()
             }
+            Message::ToggleRawView(id) => {
+                if let Some(chat) = &mut self.active {
+                    if let Some(message) = chat.messages.iter_mut().find(|message| message.id == id)
+                    {
+                        message.show_raw = !message.show_raw;
+                    }
+                }
+                Task::none()
+            }
             Message::OpenLink(url) => {
                 if url.starts_with("http://") || url.starts_with("https://") {
                     let _ = std::process::Command::new("xdg-open").arg(url).spawn();
@@ -720,7 +747,29 @@ impl App {
     }
 
     fn new_chat(&mut self) -> Task<Message> {
-        let draft = self.draft_from_active("Новый чат");
+        // Save current composer to active chat before creating new one
+        if let Some(chat) = &mut self.active {
+            chat.composer = self.composer.clone();
+        }
+        // Use default system prompt (empty) for new chat, but keep other settings from active chat
+        let draft = if let Some(chat) = &self.active {
+            NewChat {
+                title: "Новый чат".into(),
+                provider_id: chat.provider_id,
+                model: chat.model.clone(),
+                system_prompt: String::new(), // Reset system prompt for new chat
+                temperature: chat.temperature,
+                top_p: chat.top_p,
+                max_tokens: chat.max_tokens,
+                stream: chat.stream,
+                history_limit: chat.history_limit,
+            }
+        } else {
+            NewChat {
+                title: "Новый чат".into(),
+                ..NewChat::default()
+            }
+        };
         let Some(db) = &self.db else {
             return Task::none();
         };
@@ -737,23 +786,56 @@ impl App {
     }
 
     fn open_chat(&mut self, id: i64) -> Task<Message> {
-        if self.live.as_ref().is_some_and(|live| live.chat_id != id) {
-            let message_id = self.live.as_ref().map(|live| live.message_id);
-            self.live = None;
-            if let Some(message_id) = message_id {
-                self.settle_message(message_id);
-            }
+        // Already showing this chat - nothing to swap.
+        if self.active.as_ref().is_some_and(|chat| chat.id == id) {
+            self.screen = Screen::Chat;
+            return iced::widget::operation::snap_to_end(CHAT_SCROLL);
         }
-        let loaded = self.db.as_ref().and_then(|db| {
-            Some((db.load_chat(id), db.messages(id)))
-        });
+
+        // Stash the current composer on the chat we are leaving, then move that
+        // chat into the runtime cache so its drafts and streaming messages stay
+        // alive while it is not visible.
+        if let Some(chat) = &mut self.active {
+            chat.composer = self.composer.clone();
+        }
+        if let Some(chat) = self.active.take() {
+            self.cached.insert(chat.id, chat);
+        }
+
+        // Reuse an already-open chat (with its in-flight generation and draft).
+        if let Some(chat) = self.cached.remove(&id) {
+            let provider_id = chat.provider_id;
+            self.composer = chat.composer.clone();
+            self.active = Some(chat);
+            self.screen = Screen::Chat;
+            self.paste = None;
+            self.editing = None;
+            self.show_exchange = false;
+            self.stick_to_bottom = true;
+            self.error.clear();
+            let models = provider_id
+                .map(|id| self.fetch_models(id))
+                .unwrap_or_else(Task::none);
+            return Task::batch([
+                models,
+                iced::widget::operation::snap_to_end(CHAT_SCROLL),
+            ]);
+        }
+
+        // First time opening this chat in the session - load it from the DB.
+        let loaded = self
+            .db
+            .as_ref()
+            .and_then(|db| Some((db.load_chat(id), db.messages(id))));
         let Some((record, messages)) = loaded else {
             return Task::none();
         };
         match (record, messages) {
             (Ok(Some(record)), Ok(messages)) => {
                 let provider_id = record.provider_id;
-                self.active = Some(ActiveChat::from_parts(record, messages));
+                let active_chat = ActiveChat::from_parts(record, messages);
+                self.composer = active_chat.composer.clone();
+                self.active = Some(active_chat);
                 self.screen = Screen::Chat;
                 self.paste = None;
                 self.editing = None;
@@ -779,10 +861,19 @@ impl App {
         }
     }
 
-    fn delete_chat(&mut self, id: i64) -> Task<Message> {
-        if self.live.as_ref().is_some_and(|live| live.chat_id == id) {
-            self.live = None;
+    /// Mutable access to any open chat (the visible one or a cached one).
+    fn chat_mut(&mut self, chat_id: i64) -> Option<&mut ActiveChat> {
+        if let Some(chat) = self.active.as_mut() {
+            if chat.id == chat_id {
+                return Some(chat);
+            }
         }
+        self.cached.get_mut(&chat_id)
+    }
+
+    fn delete_chat(&mut self, id: i64) -> Task<Message> {
+        self.live.remove(&id);
+        self.cached.remove(&id);
         if let Some(db) = &self.db {
             if let Err(error) = db.delete_chat(id) {
                 self.error = error;
@@ -791,6 +882,7 @@ impl App {
         }
         if self.active.as_ref().is_some_and(|chat| chat.id == id) {
             self.active = None;
+            self.composer = text_editor::Content::new();
         }
         self.reload_ok();
         if self.active.is_none() {
@@ -863,10 +955,14 @@ impl App {
     }
 
     fn send(&mut self) -> Task<Message> {
-        if self.live.is_some() || self.screen != Screen::Chat {
+        let active_chat_id = self.active.as_ref().map(|c| c.id);
+        if active_chat_id.is_some_and(|id| self.live.contains_key(&id)) || self.screen != Screen::Chat {
             return Task::none();
         }
-        let text = self.composer.text();
+        let Some(chat) = &self.active else {
+            return Task::none();
+        };
+        let text = chat.composer.text();
         let text = text.trim();
         if text.is_empty() {
             return Task::none();
@@ -932,7 +1028,10 @@ impl App {
                 reasoning: String::new(),
                 model: String::new(),
             }));
+            // Clear the active chat's composer
+            chat.composer = text_editor::Content::new();
         }
+        // Also clear self.composer for consistency
         self.composer = text_editor::Content::new();
         self.editing = None;
         self.show_exchange = false;
@@ -943,7 +1042,8 @@ impl App {
     }
 
     fn retry_last(&mut self) -> Task<Message> {
-        if self.live.is_some() || self.screen != Screen::Chat {
+        let active_chat_id = self.active.as_ref().map(|c| c.id);
+        if active_chat_id.is_some_and(|id| self.live.contains_key(&id)) || self.screen != Screen::Chat {
             return Task::none();
         }
         let Some(chat) = &self.active else {
@@ -1060,35 +1160,44 @@ impl App {
             move |result| Message::Done(generation, result),
         )
         .abortable();
-        self.live = Some(Live {
-            generation,
+        self.live.insert(
             chat_id,
-            message_id: assistant_id,
-            _handle: handle.abort_on_drop(),
-        });
+            Live {
+                generation,
+                chat_id,
+                message_id: assistant_id,
+                _handle: handle.abort_on_drop(),
+            },
+        );
         self.stick_to_bottom = true;
         Task::batch([task, iced::widget::operation::snap_to_end(CHAT_SCROLL)])
     }
 
     fn stop(&mut self) -> Task<Message> {
-        let Some(live) = self.live.take() else {
+        let Some(chat_id) = self.active.as_ref().map(|chat| chat.id) else {
             return Task::none();
         };
-        self.settle_message(live.message_id);
+        let Some(live) = self.live.remove(&chat_id) else {
+            return Task::none();
+        };
+        self.settle_message(chat_id, live.message_id);
         Task::none()
     }
 
     fn delta(&mut self, generation: u64, piece: Piece) -> Task<Message> {
-        let Some(message_id) = self
+        // Find the generation by id, not by the currently visible chat: the
+        // generation may belong to a chat that is cached in the background.
+        let Some((chat_id, message_id)) = self
             .live
-            .as_ref()
-            .filter(|live| live.generation == generation)
-            .map(|live| live.message_id)
+            .values()
+            .find(|live| live.generation == generation)
+            .map(|live| (live.chat_id, live.message_id))
         else {
             return Task::none();
         };
+
         let mut changed = false;
-        if let Some(chat) = &mut self.active {
+        if let Some(chat) = self.chat_mut(chat_id) {
             if let Some(message) = chat
                 .messages
                 .iter_mut()
@@ -1096,31 +1205,30 @@ impl App {
             {
                 match piece {
                     Piece::Content(text) => {
-                        if text.is_empty() {
-                            return Task::none();
+                        if !text.is_empty() {
+                            let starting = message.content.is_empty();
+                            message.content.push_str(&text);
+                            message.content_view =
+                                text_editor::Content::with_text(&message.content);
+                            message.markdown.push_str(&text);
+                            if starting && !message.user_toggled {
+                                message.thinking_open = false;
+                            }
+                            changed = true;
                         }
-                        let starting = message.content.is_empty();
-                        message.content.push_str(&text);
-                        message.content_view =
-                            text_editor::Content::with_text(&message.content);
-                        message.markdown.push_str(&text);
-                        if starting && !message.user_toggled {
-                            message.thinking_open = false;
-                        }
-                        changed = true;
                     }
                     Piece::Reasoning(text) => {
-                        if text.is_empty() {
-                            return Task::none();
+                        if !text.is_empty() {
+                            let starting =
+                                message.reasoning.is_empty() && message.content.is_empty();
+                            message.reasoning.push_str(&text);
+                            message.reasoning_view =
+                                text_editor::Content::with_text(&message.reasoning);
+                            if starting && !message.user_toggled {
+                                message.thinking_open = true;
+                            }
+                            changed = true;
                         }
-                        let starting = message.reasoning.is_empty() && message.content.is_empty();
-                        message.reasoning.push_str(&text);
-                        message.reasoning_view =
-                            text_editor::Content::with_text(&message.reasoning);
-                        if starting && !message.user_toggled {
-                            message.thinking_open = true;
-                        }
-                        changed = true;
                     }
                     Piece::Model(name) => {
                         if !name.is_empty() && message.model != name {
@@ -1131,7 +1239,10 @@ impl App {
                 }
             }
         }
-        if changed {
+
+        // Only auto-scroll when the generating chat is the one on screen.
+        let is_active = self.active.as_ref().is_some_and(|chat| chat.id == chat_id);
+        if changed && is_active {
             self.scroll_chat_if_sticky()
         } else {
             Task::none()
@@ -1147,20 +1258,31 @@ impl App {
     }
 
     fn done(&mut self, generation: u64, result: CallResult) -> Task<Message> {
-        let Some(live) = self.live.as_ref() else {
+        // Match the generation by id so completions from background chats are
+        // still persisted instead of being dropped.
+        let Some(chat_id) = self
+            .live
+            .values()
+            .find(|live| live.generation == generation)
+            .map(|live| live.chat_id)
+        else {
             return Task::none();
         };
-        if live.generation != generation {
+        let Some(live) = self.live.remove(&chat_id) else {
             return Task::none();
-        }
+        };
         let message_id = live.message_id;
-        self.live = None;
-        self.last_exchange = Some(result.exchange);
-        if let Some(error) = result.error {
-            self.error = error;
-            self.show_exchange = true;
+
+        // Only surface the exchange/error for the chat the user is looking at.
+        if self.active.as_ref().is_some_and(|chat| chat.id == chat_id) {
+            self.last_exchange = Some(result.exchange);
+            if let Some(error) = result.error {
+                self.error = error;
+                self.show_exchange = true;
+            }
         }
-        self.settle_message(message_id);
+
+        self.settle_message(chat_id, message_id);
         Task::none()
     }
 
@@ -1212,7 +1334,9 @@ impl App {
                 message.markdown = iced::widget::markdown::Content::parse(&message.content);
             }
         }
-        self.persist_message(edit.message_id);
+        if let Some(chat_id) = self.active.as_ref().map(|chat| chat.id) {
+            self.persist_message(chat_id, edit.message_id);
+        }
         Task::none()
     }
 
@@ -1238,15 +1362,13 @@ impl App {
         Task::none()
     }
 
-    fn settle_message(&mut self, id: i64) {
-        let empty = self.active.as_ref().and_then(|chat| {
-            chat.messages
-                .iter()
-                .find(|message| message.id == id)
-                .map(|message| message.content.is_empty() && message.reasoning.is_empty())
-        });
+    fn settle_message(&mut self, chat_id: i64, id: i64) {
+        let empty = self
+            .chat_mut(chat_id)
+            .and_then(|chat| chat.messages.iter().find(|message| message.id == id))
+            .map(|message| message.content.is_empty() && message.reasoning.is_empty());
         if empty == Some(true) {
-            if let Some(chat) = &mut self.active {
+            if let Some(chat) = self.chat_mut(chat_id) {
                 chat.messages.retain(|message| message.id != id);
             }
             if let Some(db) = &self.db {
@@ -1256,20 +1378,24 @@ impl App {
             }
             return;
         }
-        self.persist_message(id);
+        self.persist_message(chat_id, id);
     }
 
-    fn persist_message(&mut self, id: i64) {
-        let Some(message) = self
-            .active
-            .as_ref()
-            .and_then(|chat| chat.messages.iter().find(|message| message.id == id))
-        else {
+    fn persist_message(&mut self, chat_id: i64, id: i64) {
+        let Some((content, reasoning, model)) = self.chat_mut(chat_id).and_then(|chat| {
+            chat.messages
+                .iter()
+                .find(|message| message.id == id)
+                .map(|message| {
+                    (
+                        message.content.clone(),
+                        message.reasoning.clone(),
+                        message.model.clone(),
+                    )
+                })
+        }) else {
             return;
         };
-        let content = message.content.clone();
-        let reasoning = message.reasoning.clone();
-        let model = message.model.clone();
         if let Some(db) = &self.db {
             if let Err(error) = db.update_message(id, &content, &reasoning, &model) {
                 self.error = error;
@@ -1498,6 +1624,7 @@ impl ActiveChat {
             history_limit: record.history_limit,
             history_limit_text: record.history_limit.to_string(),
             messages: messages.into_iter().map(ui_message).collect(),
+            composer: text_editor::Content::new(),
         }
     }
 }
@@ -1520,6 +1647,7 @@ fn ui_message(message: StoredMessage) -> UiMessage {
         model: message.model,
         thinking_open,
         user_toggled: false,
+        show_raw: false,
     }
 }
 
@@ -1757,11 +1885,19 @@ fn theme_from(mode: iced::theme::Mode) -> Theme {
 }
 
 pub fn streaming_message(app: &App) -> Option<i64> {
-    app.live.as_ref().map(|live| live.message_id)
+    let active_chat_id = app.active.as_ref().map(|c| c.id)?;
+    app.live.get(&active_chat_id).map(|live| live.message_id)
+}
+
+pub fn is_chat_generating(app: &App, chat_id: i64) -> bool {
+    app.live.contains_key(&chat_id)
 }
 
 pub fn can_retry_last(app: &App) -> bool {
-    app.live.is_none()
+    let Some(active_chat_id) = app.active.as_ref().map(|c| c.id) else {
+        return false;
+    };
+    !app.live.contains_key(&active_chat_id)
         && app.active.as_ref().is_some_and(|chat| {
             chat.messages
                 .last()
