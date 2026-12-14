@@ -22,6 +22,8 @@ pub(crate) struct App {
     pub chats: Vec<ChatSummary>,
     pub providers: Vec<Provider>,
     pub presets: Vec<Preset>,
+    pub quick_phrases: Vec<String>,
+    pub quick_phrase_draft: String,
     pub models: Vec<String>,
     pub active: Option<ActiveChat>,
     /// Chats opened in this session that are not currently displayed.
@@ -220,6 +222,10 @@ pub(crate) enum Message {
     PickPreset(String),
     SavePreset,
     DeletePreset,
+    QuickPhraseDraft(String),
+    AddQuickPhrase,
+    DeleteQuickPhrase(usize),
+    SendQuickPhrase(String),
     ToggleThinking(i64),
     ToggleRawView(i64),
     OpenLink(String),
@@ -246,6 +252,7 @@ impl App {
         app.db = Some(db);
         app.fonts = system_fonts();
         app.load_appearance();
+        app.load_quick_phrases();
         if let Err(error) = app.reload() {
             app.startup_error = Some(error);
         }
@@ -266,6 +273,8 @@ impl App {
             chats: Vec::new(),
             providers: Vec::new(),
             presets: Vec::new(),
+            quick_phrases: Vec::new(),
+            quick_phrase_draft: String::new(),
             models: Vec::new(),
             active: None,
             cached: HashMap::new(),
@@ -747,6 +756,19 @@ impl App {
             Message::PickPreset(name) => self.load_preset(&name),
             Message::SavePreset => self.save_preset(),
             Message::DeletePreset => self.delete_preset(),
+            Message::QuickPhraseDraft(text) => {
+                self.quick_phrase_draft = text;
+                Task::none()
+            }
+            Message::AddQuickPhrase => {
+                self.add_quick_phrase();
+                Task::none()
+            }
+            Message::DeleteQuickPhrase(index) => {
+                self.delete_quick_phrase(index);
+                Task::none()
+            }
+            Message::SendQuickPhrase(phrase) => self.send_quick_phrase(phrase),
             Message::ToggleThinking(id) => {
                 if let Some(chat) = &mut self.active {
                     if let Some(message) = chat.messages.iter_mut().find(|message| message.id == id)
@@ -1014,10 +1036,6 @@ impl App {
     }
 
     fn send(&mut self) -> Task<Message> {
-        let active_chat_id = self.active.as_ref().map(|c| c.id);
-        if active_chat_id.is_some_and(|id| self.live.contains_key(&id)) || self.screen != Screen::Chat {
-            return Task::none();
-        }
         let Some(chat) = &self.active else {
             return Task::none();
         };
@@ -1027,6 +1045,22 @@ impl App {
             return Task::none();
         }
         let text = text.to_string();
+        self.send_text(text, true)
+    }
+
+    fn send_quick_phrase(&mut self, phrase: String) -> Task<Message> {
+        self.send_text(phrase, false)
+    }
+
+    fn send_text(&mut self, text: String, clear_composer: bool) -> Task<Message> {
+        let active_chat_id = self.active.as_ref().map(|c| c.id);
+        if active_chat_id.is_some_and(|id| self.live.contains_key(&id)) || self.screen != Screen::Chat {
+            return Task::none();
+        }
+        let text = text.trim().to_string();
+        if text.is_empty() {
+            return Task::none();
+        }
 
         let Some(request) = self.completion_request(|chat| {
             let mut turns = conversation_turns(&chat.messages);
@@ -1087,11 +1121,15 @@ impl App {
                 reasoning: String::new(),
                 model: String::new(),
             }));
-            // Clear the active chat's composer
-            chat.composer = text_editor::Content::new();
+            if clear_composer {
+                // Clear the active chat's composer
+                chat.composer = text_editor::Content::new();
+            }
         }
-        // Also clear self.composer for consistency
-        self.composer = text_editor::Content::new();
+        if clear_composer {
+            // Also clear self.composer for consistency
+            self.composer = text_editor::Content::new();
+        }
         self.editing = None;
         self.show_exchange = false;
         self.error.clear();
@@ -1737,6 +1775,29 @@ impl App {
         }
     }
 
+    fn add_quick_phrase(&mut self) {
+        let phrase = self.quick_phrase_draft.trim().to_string();
+        self.quick_phrase_draft.clear();
+        if phrase.is_empty()
+            || self
+                .quick_phrases
+                .iter()
+                .any(|existing| existing == &phrase)
+        {
+            return;
+        }
+        self.quick_phrases.push(phrase);
+        self.save_quick_phrases();
+    }
+
+    fn delete_quick_phrase(&mut self, index: usize) {
+        if index >= self.quick_phrases.len() {
+            return;
+        }
+        self.quick_phrases.remove(index);
+        self.save_quick_phrases();
+    }
+
     fn collapse_exchange(&mut self) {
         self.show_request_body = false;
         self.show_response_body = false;
@@ -1917,6 +1978,48 @@ mod persist_tests {
     }
 }
 
+#[cfg(test)]
+mod quick_phrase_tests {
+    use super::*;
+
+    #[test]
+    fn trims_deduplicates_and_persists() {
+        let dir = std::env::temp_dir().join(format!(
+            "llgc-quick-phrases-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|duration| duration.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let db = Db::open_path(&dir.join("llgc.db")).unwrap();
+
+        let mut app = App::empty(None);
+        app.db = Some(db);
+
+        app.quick_phrase_draft = "  Привет  ".into();
+        app.add_quick_phrase();
+        assert_eq!(app.quick_phrases, vec!["Привет".to_string()]);
+        assert!(app.quick_phrase_draft.is_empty());
+
+        app.quick_phrase_draft = "Привет".into();
+        app.add_quick_phrase();
+        assert_eq!(app.quick_phrases.len(), 1);
+
+        app.quick_phrase_draft = "Как дела?".into();
+        app.add_quick_phrase();
+        app.delete_quick_phrase(0);
+
+        assert_eq!(app.quick_phrases, vec!["Как дела?".to_string()]);
+        assert_eq!(
+            app.db.as_ref().unwrap().quick_phrases().unwrap(),
+            vec!["Как дела?".to_string()]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 fn parse_max_tokens(text: &str) -> Result<Option<i64>, String> {
     let text = text.trim();
     if text.is_empty() {
@@ -1947,6 +2050,24 @@ impl App {
             self.fonts.sort_unstable();
         }
         self.apply_theme();
+    }
+
+    fn load_quick_phrases(&mut self) {
+        let Some(db) = &self.db else {
+            return;
+        };
+        match db.quick_phrases() {
+            Ok(phrases) => self.quick_phrases = phrases,
+            Err(error) => self.error = error,
+        }
+    }
+
+    fn save_quick_phrases(&mut self) {
+        if let Some(db) = &self.db {
+            if let Err(error) = db.save_quick_phrases(&self.quick_phrases) {
+                self.error = error;
+            }
+        }
     }
 
     fn apply_theme(&mut self) {

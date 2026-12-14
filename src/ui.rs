@@ -471,12 +471,16 @@ fn conversation(app: &App) -> Element<'_, Message> {
         .align_y(iced::Center)
         .width(Fill);
 
-    let composer = container(
-        column![composer_row, meta_row].spacing(6),
-    )
-    .padding(10)
-    .width(Fill)
-    .style(composer_card);
+    let mut composer_items: Vec<Element<'_, Message>> = vec![composer_row.into()];
+    if app.active.is_some() && !app.quick_phrases.is_empty() {
+        composer_items.push(quick_phrase_chips(app));
+    }
+    composer_items.push(meta_row.into());
+
+    let composer = container(column(composer_items).spacing(6))
+        .padding(10)
+        .width(Fill)
+        .style(composer_card);
 
     // Composer всегда последний — иначе при появлении notice/error дерево
     // виджетов сдвигается и focus text_editor начинает мигать.
@@ -685,6 +689,20 @@ fn suggestion<'a>(title: &'a str) -> Element<'a, Message> {
         .padding([8, 13])
         .style(chip_button)
         .into()
+}
+
+fn quick_phrase_chips(app: &App) -> Element<'_, Message> {
+    row(app.quick_phrases.iter().map(|phrase| {
+        button(label(phrase.as_str()).size(12).color(TEXT))
+            .on_press(Message::SendQuickPhrase(phrase.clone()))
+            .padding([6, 11])
+            .style(chip_button)
+            .into()
+    }))
+    .spacing(6)
+    .width(Fill)
+    .wrap()
+    .into()
 }
 
 fn paste_card(paste: &text_editor::Content) -> Element<'_, Message> {
@@ -1498,6 +1516,52 @@ fn appearance_screen(app: &App) -> Element<'_, Message> {
         app.font_name.clone()
     };
 
+    let mut quick_phrase_items: Vec<Element<'_, Message>> = Vec::new();
+    quick_phrase_items.push(
+        row![
+            text_input("Новая фраза", &app.quick_phrase_draft)
+                .font(face())
+                .on_input(Message::QuickPhraseDraft)
+                .on_submit(Message::AddQuickPhrase)
+                .padding([8, 10])
+                .size(13)
+                .style(input_style)
+                .width(Fill),
+            button(label("Добавить").size(12))
+                .on_press(Message::AddQuickPhrase)
+                .padding([8, 12])
+                .style(secondary_button),
+        ]
+        .spacing(8)
+        .align_y(iced::Center)
+        .width(Fill)
+        .into(),
+    );
+    if app.quick_phrases.is_empty() {
+        quick_phrase_items.push(muted("Пока нет быстрых фраз.").into());
+    } else {
+        for (index, phrase) in app.quick_phrases.iter().enumerate() {
+            quick_phrase_items.push(
+                row![
+                    label(phrase.as_str()).size(13).color(TEXT).width(Fill),
+                    button(label("×").size(15))
+                        .on_press(Message::DeleteQuickPhrase(index))
+                        .padding([4, 7])
+                        .style(delete_button),
+                ]
+                .spacing(8)
+                .align_y(iced::Center)
+                .width(Fill)
+                .into(),
+            );
+        }
+    }
+    let quick_phrases_section = section(
+        "Быстрые фразы",
+        Some("Фразы появятся под полем ввода; нажатие сразу отправит сообщение."),
+        quick_phrase_items,
+    );
+
     let content = column![
         section(
             "Тема",
@@ -1548,6 +1612,7 @@ fn appearance_screen(app: &App) -> Element<'_, Message> {
                 .into(),
             ],
         ),
+        quick_phrases_section,
         section(
             "О приложении",
             None,
@@ -1570,8 +1635,8 @@ fn appearance_screen(app: &App) -> Element<'_, Message> {
 
     column![
         page_header(
-            "Оформление",
-            "Настройте внешний вид под себя",
+            "Настройки",
+            "Оформление и быстрые фразы",
             Some(
                 button(label("← К чатам").size(12))
                     .on_press(Message::ShowChat)

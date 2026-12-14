@@ -553,6 +553,19 @@ impl Db {
         Ok(())
     }
 
+    pub fn quick_phrases(&self) -> Result<Vec<String>, String> {
+        let raw = self.setting("quick_phrases")?.unwrap_or_default();
+        if raw.trim().is_empty() {
+            return Ok(Vec::new());
+        }
+        Ok(serde_json::from_str(&raw).unwrap_or_default())
+    }
+
+    pub fn save_quick_phrases(&self, phrases: &[String]) -> Result<(), String> {
+        let raw = serde_json::to_string(phrases).map_err(|error| error.to_string())?;
+        self.set_setting("quick_phrases", &raw)
+    }
+
     fn setting(&self, key: &str) -> Result<Option<String>, String> {
         self.conn
             .query_row(
@@ -715,6 +728,16 @@ mod tests {
 
         db.delete_preset("Кратко").unwrap();
         assert!(db.presets().unwrap().is_empty());
+
+        db.save_quick_phrases(&["Привет".into(), "Как дела?".into()])
+            .unwrap();
+        assert_eq!(
+            db.quick_phrases().unwrap(),
+            vec!["Привет".to_string(), "Как дела?".to_string()]
+        );
+        db.save_quick_phrases(&[]).unwrap();
+        assert!(db.quick_phrases().unwrap().is_empty());
+
         db.delete_chat(chat_id).unwrap();
         assert!(db.messages(chat_id).unwrap().is_empty());
         let _ = fs::remove_dir_all(&dir);
